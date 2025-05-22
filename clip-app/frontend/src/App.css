@@ -1,0 +1,192 @@
+.App {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-family: 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  background-color: #f5f7fa;
+}
+
+.App-header {
+  background-color: #1976d2;
+  padding: 20px;
+  color: white;
+  text-align: center;
+}
+
+.App-header h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 500;
+}
+
+.server-status {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.status-badge {
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-weight: 500;
+}
+
+.status-badge.online {
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.model-info, .device-info {
+  opacity: 0.8;
+}
+
+.App-main {
+  flex: 1;
+  padding: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.search-container {
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  padding: 20px;
+}
+
+.search-inputs {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 768px) {
+  .search-inputs {
+    flex-direction: column;
+  }
+}
+
+.input-column {
+  flex: 1;
+}
+
+.input-column h2 {
+  font-size: 20px;
+  color: #333;
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+
+.search-options {
+  margin-bottom: 20px;
+}
+
+.model-selector {
+  margin-bottom: 20px;
+}
+
+.model-selector h3 {
+  font-size: 16px;
+  color: #333;
+  margin-bottom: 10px;
+}
+
+.radio-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.radio-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.radio-text {
+  font-size: 14px;
+}
+
+.search-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.search-button, .reset-button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.search-button {
+  background-color: #1976d2;
+  color: white;
+  flex: 1;
+}
+
+.search-button:hover:not(:disabled) {
+  background-color: #1565c0;
+}
+
+.reset-button {
+  background-color: #f5f5f5;
+  color: #333;
+}
+
+.reset-button:hover:not(:disabled) {
+  background-color: #e0e0e0;
+}
+
+.search-button:disabled, .reset-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.error-message {
+  background-color: #ffebee;
+  color: #c62828;
+  padding: 12px 16px;
+  border-radius: 4px;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.App-footer {
+  background-color: #f5f5f5;
+  padding: 16px 20px;
+  text-align: center;
+  margin-top: 40px;
+  border-top: 1px solid #ddd;
+}
+
+.links {
+  margin-bottom: 12px;
+}
+
+.link-button {
+  background-color: transparent;
+  border: none;
+  color: #1976d2;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.copyright {
+  font-size: 12px;
+  color: #666;
+  margin: 0;
+}

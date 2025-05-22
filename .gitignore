@@ -1,0 +1,38 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files. # 파일을 무시하는 방법에 대한 내용은 GitHub 도움말 참조
+
+# dependencies # 의존성 파일 및 폴더
+/node_modules
+/.pnp
+.pnp.js
+
+# testing # 테스트 관련 파일 및 폴더
+/coverage
+
+# production # 프로덕션 빌드 관련 파일 및 폴더
+/build
+
+# misc # 기타 파일
+.DS_Store
+.env.local # 로컬 환경 변수 파일 무시
+.env.development.local # 개발 환경 변수 파일 무시
+.env.test.local # 테스트 환경 변수 파일 무시
+.env.production.local # 프로덕션 환경 변수 파일 무시
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Python backend  # Python 백엔드 가상 환경 폴더
+clip-app/backend/venv/
+clip-app/backend/.venv/
+clip-app/backend/.env # 백엔드 환경 변수 파일 무시
+clip-app/backend/__pycache__/
+clip-app/backend/*.pyc
+clip-app/dogenv/
+
+# General Python cache # 일반 Python 캐시 파일
+__pycache__/
+*.pyc
+
+# Ignore Cursor directory # Cursor 관련 디렉토리 무시
+.cursor/
