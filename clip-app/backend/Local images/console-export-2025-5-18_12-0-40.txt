@@ -1,0 +1,36 @@
+공공 DB 검색 호출: sido=, threshold=0.1 bundle.js:38512:15
+공공 DB 검색 결과: 
+Object { query_info: {…}, results: (35) […] }
+bundle.js:38514:15
+[ResultItem] Navigating to details. Passing state: 
+Object { itemData: {…}, previousSearchState: {…} }
+bundle.js:40582:13
+[PublicApiResultDetails] Location state on mount: 
+Object { itemData: {…}, previousSearchState: {…} }
+bundle.js:39765:13
+[PublicApiResultDetails] Location state on mount: 
+Object { itemData: {…}, previousSearchState: {…} }
+bundle.js:39765:13
+[PublicApiResultDetails] Navigating back to list. Passing state: 
+Object { previousSearchState: {…} }
+bundle.js:39826:13
+[AppContent] Location state received: 
+Object { previousSearchState: {…} }
+bundle.js:38384:13
+[AppContent] Restoring from previousSearchState: 
+Object { searchResults: (35) […], sido: "", threshold: 0.1, hadImagePreviously: true, textInput: "" }
+bundle.js:38386:15
+[AppContent] State after restoration: 
+Object { searchResults: (35) […], searchMode: "local", selectedSido: "", matchThreshold: 0.1, selectedImage: null, textInput: "" }
+bundle.js:38398:15
+[AppContent] Flag 'hadImagePreviously' is true. bundle.js:38410:17
+[AppContent] Location state received: 
+Object { previousSearchState: {…} }
+bundle.js:38384:13
+[AppContent] Restoring from previousSearchState: 
+Object { searchResults: (35) […], sido: "", threshold: 0.1, hadImagePreviously: true, textInput: "" }
+bundle.js:38386:15
+[AppContent] State after restoration: 
+Object { searchResults: (35) […], searchMode: "local", selectedSido: "", matchThreshold: 0.1, selectedImage: null, textInput: "" }
+bundle.js:38398:15
+[AppContent] Flag 'hadImagePreviously' is true. bundle.js:38410:17
