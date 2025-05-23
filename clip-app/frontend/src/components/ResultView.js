@@ -44,7 +44,6 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
     desertionno = null,     // 콘솔: desertionno (공공 API 결과 식별자)
     happendt = '정보 없음',     // 콘솔: happendt
     happenplace = '정보 없음',  // 콘솔: happenplace
-    kindcd = '정보 없음',       // 콘솔: kindcd
     kindnm = '알 수 없음',      // 콘솔: kindnm
     neuteryn = '정보 없음',     // 콘솔: neuteryn
     noticeno = '정보 없음',     // 콘솔: noticeno
@@ -148,6 +147,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
             {isPublicApiResult ? (
               <>
                 {/* <p><strong>유기번호:</strong> {desertionno}</p> */}
+                {upkindnm && <p><strong>동물종류:</strong> {upkindnm}</p>}
                 {/* <p><strong>품종:</strong> {kindnm || '정보 없음'}</p> */}
                 {happendt && <p><strong>발견일:</strong> {happendt}</p>}
                 {happenplace && <p><strong>발견장소:</strong> {happenplace}</p>}

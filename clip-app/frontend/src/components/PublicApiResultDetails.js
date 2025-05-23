@@ -112,9 +112,9 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
           <h3>기본 정보</h3>
           <table className="details-table">
             <tbody>
-              <tr><td>보호번호:</td><td>{itemData.desertionno}</td></tr>
               <tr><td>발견일:</td><td>{itemData.happendt}</td></tr>
               <tr><td>발견장소:</td><td>{itemData.happenplace}</td></tr>
+              <tr><td>동물종류:</td><td>{itemData.upkindnm}</td></tr>
               <tr><td>나이:</td><td>{itemData.age}</td></tr>
               <tr><td>색상:</td><td>{itemData.colorcd}</td></tr>
               <tr><td>품종:</td><td>{itemData.kindnm}</td></tr>

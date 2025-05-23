@@ -9,7 +9,6 @@ import time
 from datetime import datetime
 from clip_service import CLIPService
 import tempfile
-# from dog_feature_comparison import enhance_clip_results_with_face_recognition # 이 줄 삭제 또는 주석 처리
 from dotenv import load_dotenv
 
 # 로깅 설정
@@ -253,81 +252,6 @@ def get_result_details(result_id):
         logger.error(f"Error fetching details for result ID {result_id}: {e}")
         traceback.print_exc() # 개발 중 상세 오류 확인용
         return jsonify({'error': 'Internal server error while fetching details'}), 500
-
-@app.route('/api/search_with_dog_features', methods=['POST'])
-def search_with_dog_features():
-    """
-    이미지로 검색 후 dlib 기반 강아지 특징 비교를 수행합니다.
-    """
-    logger.info("강아지 특징 비교 기반 이미지 검색 요청 수신")
-    
-    if 'image' not in request.files:
-        return jsonify({'error': '이미지 파일이 필요합니다'}), 400
-    
-    file = request.files['image']
-    if file.filename == '':
-        return jsonify({'error': '선택된 파일이 없습니다'}), 400
-    
-    if not allowed_file(file.filename):
-        return jsonify({'error': '허용되지 않는 파일 형식입니다'}), 400
-    
-    # 텍스트 쿼리 (선택사항)
-    text_query = request.form.get('text_query', '')
-    
-    # 가중치 (기본값 0.6)
-    alpha = float(request.form.get('alpha', 0.6))
-    
-    # 결과 수 (기본값 20)
-    count = int(request.form.get('count', 20))
-    
-    # face_recognition 파라미터
-    min_clip_score = float(request.form.get('min_clip_score', 0.8))
-    tolerance = float(request.form.get('tolerance', 0.4))
-    
-    # 이미지 저장
-    filename = secure_filename(file.filename)
-    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-    file.save(filepath)
-    
-    try:
-        # 1단계: CLIP 기반 검색 실행
-        logger.info(f"CLIP 검색 시작: 이미지={filename}, 텍스트={text_query}")
-        clip_results = clip_service.search_by_image_and_text(
-            image_path=filepath,
-            text_query=text_query,
-            alpha=alpha,
-            match_count=count
-        )
-        logger.info(f"CLIP 검색 완료: {len(clip_results)}개 결과 발견")
-        
-        # 2단계: face_recognition 비교 추가
-        logger.info(f"강아지 특징 비교 시작: min_clip_score={min_clip_score}, tolerance={tolerance}")
-        # enhanced_results = enhance_clip_results_with_face_recognition(
-        #     base_image_path=filepath,
-        #     clip_results=clip_results,
-        #     min_clip_score=min_clip_score,
-        #     tolerance=tolerance
-        # )
-        logger.info("강아지 특징 비교 완료")
-        
-        return jsonify({
-            'results': clip_results,
-            'query': {
-                'image': filename,
-                'text': text_query,
-                'alpha': alpha,
-                'min_clip_score': min_clip_score,
-                'tolerance': tolerance
-            }
-        })
-    except Exception as e:
-        logger.error(f"검색 중 오류 발생: {str(e)}")
-        logger.error(traceback.format_exc())
-        return jsonify({'error': str(e)}), 500
-    finally:
-        # 임시 파일 삭제
-        if os.path.exists(filepath):
-            os.remove(filepath)
 
 @app.route('/api/search_public_animals', methods=['POST'])
 def search_public_animals():
