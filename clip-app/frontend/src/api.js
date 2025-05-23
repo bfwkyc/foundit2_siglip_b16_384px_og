@@ -20,8 +20,15 @@ export const checkHealth = async () => {
 // 사용 가능한 모델 목록 로드
 export const getModels = async () => {
   console.log("getModels 호출");
+  const backendUrl = process.env.REACT_APP_BACKEND_URL;
+  if (!backendUrl) {
+    console.error("REACT_APP_BACKEND_URL is not defined. Please check your .env file and Vercel environment variables.");
+    throw new Error("Backend URL is not configured.");
+  }
+  const apiUrl = `${backendUrl}/api/models`; // Ensure this is correct
+  console.log(`Requesting models from: ${apiUrl}`);
   try {
-    const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/models`); // 실제 백엔드 엔드포인트
+    const response = await axios.get(apiUrl); // 실제 백엔드 엔드포인트
     return response.data; // 예: { models: ['VIT-B-32', 'VIT-Large'], default: 'VIT-B-32' }
   } catch (error) {
     console.error("모델 목록 로드 실패:", error);

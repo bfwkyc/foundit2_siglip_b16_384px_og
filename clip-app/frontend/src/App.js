@@ -133,8 +133,17 @@ function App() {
         
         // 사용 가능한 모델 목록 로드
         const modelsData = await getModels();
-        setModels(modelsData.models);
-        setSelectedModel(modelsData.default);
+        // modelsData와 그 안의 속성들이 존재하는지 확인
+        if (modelsData && modelsData.models && Array.isArray(modelsData.models) && modelsData.default) {
+          setModels(modelsData.models);
+          setSelectedModel(modelsData.default);
+        } else {
+          console.error('Invalid or incomplete models data received:', modelsData);
+          setModels([]); // 기본값으로 빈 배열 설정
+          setSelectedModel(null); // 기본값으로 null 설정
+          // 사용자에게 알릴 수 있는 에러 상태 설정도 고려
+          setError('모델 정보를 불러오는 데 실패했습니다.'); 
+        }
       } catch (err) {
         console.error('서버 연결 중 오류 발생:', err);
         setError('서버에 연결할 수 없습니다. 서버가 실행 중인지 확인하세요.');
