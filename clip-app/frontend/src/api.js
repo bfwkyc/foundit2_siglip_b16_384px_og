@@ -9,7 +9,7 @@ import axios from 'axios';
 export const checkHealth = async () => {
   console.log("checkHealth 호출");
   try {
-    const response = await axios.get('/api/health'); // 실제 백엔드 엔드포인트
+    const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/health`); // 실제 백엔드 엔드포인트
     return response.data; // 예: { status: 'healthy', device: 'cpu' }
   } catch (error) {
     console.error("서버 상태 확인 실패:", error);
@@ -21,7 +21,7 @@ export const checkHealth = async () => {
 export const getModels = async () => {
   console.log("getModels 호출");
   try {
-    const response = await axios.get('/api/models'); // 실제 백엔드 엔드포인트
+    const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/models`); // 실제 백엔드 엔드포인트
     return response.data; // 예: { models: ['VIT-B-32', 'VIT-Large'], default: 'VIT-B-32' }
   } catch (error) {
     console.error("모델 목록 로드 실패:", error);
@@ -46,7 +46,7 @@ export const searchWithImageAndText = async (imageFile, textInput, modelName) =>
   try {
     // App.js에서 이미지를 서버로 보내는 /api/search 로직을 참고하여 일관성 있게 작성합니다.
     // 백엔드가 /api/search 또는 유사한 엔드포인트로 이 요청을 처리한다고 가정합니다.
-    const response = await axios.post('/api/search', formData, {
+    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search`, formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
@@ -75,7 +75,7 @@ export const getResultDetails = async (resultId) => {
         throw new Error("유효한 결과 ID가 필요합니다.");
     }
     try {
-        const response = await axios.get(`/api/results/${resultId}`);
+        const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/results/${resultId}`);
         console.log("상세 결과 API 응답:", response.data);
         return response.data;
     } catch (error) {
@@ -105,7 +105,7 @@ export const searchPublicAnimals = async (imageFile, sido, threshold) => {
   }
 
   try {
-    const response = await axios.post('/api/search_public_animals', formData, {
+    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search_public_animals`, formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
