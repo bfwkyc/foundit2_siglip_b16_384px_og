@@ -13,11 +13,11 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
 
   useEffect(() => {
     const availableImages = [];
-    if (itemData.popfile1) availableImages.push({ key: 'popfile1', src: itemData.popfile1 });
-    if (itemData.popfile2) availableImages.push({ key: 'popfile2', src: itemData.popfile2 });
+    if (itemData.popfile1) availableImages.push({ key: 'popfile1', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile1)}` });
+    if (itemData.popfile2) availableImages.push({ key: 'popfile2', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile2)}` });
     setImagesToDisplay(availableImages);
     setActiveIndex(0); // Reset active index when images change
-  }, [itemData.popfile1, itemData.popfile2]);
+  }, [itemData.popfile1, itemData.popfile2, process.env.REACT_APP_BACKEND_URL]);
 
   useEffect(() => {
     const galleryElement = galleryRef.current;
