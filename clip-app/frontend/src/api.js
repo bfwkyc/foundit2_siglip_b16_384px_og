@@ -9,7 +9,9 @@ import axios from 'axios';
 export const checkHealth = async () => {
   console.log("checkHealth 호출");
   try {
-    const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/health`); // 실제 백엔드 엔드포인트
+    const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/health`, {
+      headers: { 'ngrok-skip-browser-warning': 'true' } 
+    });
     return response.data; // 예: { status: 'healthy', device: 'cpu' }
   } catch (error) {
     console.error("서버 상태 확인 실패:", error);
@@ -28,7 +30,9 @@ export const getModels = async () => {
   const apiUrl = `${backendUrl}/api/models`; // Ensure this is correct
   console.log(`Requesting models from: ${apiUrl}`);
   try {
-    const response = await axios.get(apiUrl); // 실제 백엔드 엔드포인트
+    const response = await axios.get(apiUrl, {
+      headers: { 'ngrok-skip-browser-warning': 'true' }
+    });
     return response.data; // 예: { models: ['VIT-B-32', 'VIT-Large'], default: 'VIT-B-32' }
   } catch (error) {
     console.error("모델 목록 로드 실패:", error);
@@ -56,6 +60,7 @@ export const searchWithImageAndText = async (imageFile, textInput, modelName) =>
     const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search`, formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
+        'ngrok-skip-browser-warning': 'true'
       },
     });
     return response.data; // 예: { results: [...], processing_time_ms: ... }
@@ -82,7 +87,9 @@ export const getResultDetails = async (resultId) => {
         throw new Error("유효한 결과 ID가 필요합니다.");
     }
     try {
-        const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/results/${resultId}`);
+        const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/results/${resultId}`, {
+          headers: { 'ngrok-skip-browser-warning': 'true' }
+        });
         console.log("상세 결과 API 응답:", response.data);
         return response.data;
     } catch (error) {
@@ -115,6 +122,7 @@ export const searchPublicAnimals = async (imageFile, sido, threshold) => {
     const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search_public_animals`, formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
+        'ngrok-skip-browser-warning': 'true' 
       },
     });
     return response.data;
