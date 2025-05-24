@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, abort
+from flask import Flask, request, jsonify, abort, Response
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 import os
@@ -10,6 +10,8 @@ from datetime import datetime
 from clip_service import CLIPService
 import tempfile
 from dotenv import load_dotenv
+import requests
+from urllib.parse import unquote
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -336,6 +338,39 @@ def search_public_animals():
                 logger.info(f"Search public animals: Temporary file {filepath} deleted.")
             except Exception as e_remove:
                 logger.error(f"Search public animals: Error deleting temporary file {filepath}: {e_remove}")
+
+@app.route('/api/image-proxy', methods=['GET'])
+def image_proxy():
+    image_url = request.args.get('url')
+    if not image_url:
+        logger.error("Image URL is required for proxy.")
+        return jsonify({'error': 'Image URL is required'}), 400
+
+    decoded_url = unquote(image_url)
+    logger.info(f"Proxying image from URL: {decoded_url}")
+
+    try:
+        # User-Agent를 설정하여 일부 서버의 접근 차단 방지
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+        response = requests.get(decoded_url, headers=headers, stream=True, timeout=10) # timeout 추가
+        response.raise_for_status()  # HTTP 오류 발생 시 예외 발생
+
+        # 원본 Content-Type 유지
+        content_type = response.headers.get('Content-Type', 'image/jpeg') # 기본값 설정
+
+        # 이미지 데이터와 함께 Response 객체 반환
+        return Response(response.iter_content(chunk_size=8192), content_type=content_type)
+
+    except requests.exceptions.RequestException as e:
+        logger.error(f"Error fetching image from {decoded_url}: {e}")
+        # traceback.print_exc() # 디버깅 시 상세 오류 출력
+        return jsonify({'error': f'Failed to fetch image: {str(e)}'}), 500
+    except Exception as e:
+        logger.error(f"Unexpected error in image_proxy for URL {decoded_url}: {e}")
+        # traceback.print_exc() # 디버깅 시 상세 오류 출력
+        return jsonify({'error': f'An unexpected error occurred: {str(e)}'}), 500
 
 if __name__ == '__main__':
     # 서버 실행

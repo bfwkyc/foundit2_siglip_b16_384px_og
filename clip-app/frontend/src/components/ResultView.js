@@ -62,7 +62,9 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
   const isPublicApiResult = !!desertionno; 
 
   const displayBreed = isPublicApiResult ? (kindnm || upkindnm || '정보 없음') : (result.breed || '알 수 없음');
-  const displayImageUrl = isPublicApiResult ? popfile1 : result.image_url;
+  const displayImageUrl = isPublicApiResult 
+    ? (popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(popfile1)}` : null) 
+    : (result.image_url ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(result.image_url)}` : null);
   // 로컬 DB 검색 결과의 features를 사용하려면 result.features 직접 접근
   const displayFeatures = isPublicApiResult ? specialmark : (result.features || '정보 없음');
   const displayColor = isPublicApiResult ? colorcd : (result.color || '정보 없음');
@@ -284,6 +286,8 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
     image_url = null // image_url 추가
   } = details;
 
+  const proxiedImageUrl = image_url ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(image_url)}` : null;
+
   return (
     <div className="result-details-container">
       <button className="back-btn" onClick={onBack}>
@@ -293,10 +297,10 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
       <h2>매칭 상세 정보</h2>
       
       {/* 상세 정보 이미지 표시 추가 */} 
-      {image_url && (
+      {proxiedImageUrl && (
         <div className="details-image-container">
           <img 
-            src={image_url} 
+            src={proxiedImageUrl} 
             alt={`${breed} 상세 이미지`} 
             className="details-image"
             onError={(e) => { 
@@ -309,7 +313,7 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
           />
         </div>
       )}
-       {!image_url && (
+       {!proxiedImageUrl && (
         <div className="details-image-container placeholder">
           <span>이미지 없음</span>
         </div>
