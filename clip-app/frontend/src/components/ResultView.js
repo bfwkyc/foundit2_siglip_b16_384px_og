@@ -71,6 +71,10 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
   const displayAge = isPublicApiResult ? age : (result.age_group || '정보 없음');
   const displayAnimalType = isPublicApiResult ? upkindnm : (result.animal_type || '기타 동물');
 
+  // 이미지 프록시 URL 생성 로직 변경: 직접 URL 사용
+  const imageUrl = result.similarity // 로컬 이미지 결과인 경우
+    ? popfile1 // popfile1 우선 사용 (직접 URL 사용)
+    : result.image_url; // 공공 API 결과인 경우 image_url 사용 (직접 URL 사용)
 
   // Helper function to display sex
   const getSexDisplay = (sexCode) => {
@@ -286,7 +290,7 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
     image_url = null // image_url 추가
   } = details;
 
-  const proxiedImageUrl = image_url ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(image_url)}` : null;
+  const proxiedImageUrl = image_url; // 직접 URL 사용
 
   return (
     <div className="result-details-container">
