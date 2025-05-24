@@ -347,6 +347,7 @@ def image_proxy():
         return jsonify({'error': 'Image URL is required'}), 400
 
     decoded_url = unquote(image_url)
+    decoded_url = decoded_url.strip() # URL 양 끝의 공백 제거
     logger.info(f"Proxying image from URL: {decoded_url}")
 
     try:
