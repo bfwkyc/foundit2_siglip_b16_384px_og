@@ -350,9 +350,10 @@ def image_proxy():
     logger.info(f"Proxying image from URL: {decoded_url}")
 
     try:
-        # User-Agent를 설정하여 일부 서버의 접근 차단 방지
+        # User-Agent를 설정하여 일부 서버의 접근 차단 방지 및 Expect 헤더 비활성화
         headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'Expect': ''  # Expect 헤더 비활성화
         }
         response = requests.get(decoded_url, headers=headers, stream=True, timeout=10)
         response.raise_for_status()  # HTTP 오류 발생 시 예외 발생
