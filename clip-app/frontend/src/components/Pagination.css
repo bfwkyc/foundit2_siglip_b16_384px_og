@@ -1,0 +1,46 @@
+.pagination-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px 0;
+  margin-top: 10px; /* 결과 목록과의 간격 */
+  border-top: 1px solid #eee; /* 상단 구분선 */
+}
+
+.pagination-button {
+  background-color: #fff;
+  border: 1px solid #ddd;
+  color: #007bff;
+  padding: 8px 12px;
+  margin: 0 4px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background-color 0.2s, color 0.2s;
+  font-size: 0.9em;
+}
+
+.pagination-button:hover:not(:disabled) {
+  background-color: #e9ecef;
+  border-color: #ccc;
+}
+
+.pagination-button:disabled {
+  color: #aaa;
+  cursor: not-allowed;
+  background-color: #f8f9fa;
+}
+
+.pagination-button.active {
+  background-color: #007bff; /* 파란색 배경 */
+  color: white;
+  border-color: #007bff;
+  font-weight: bold;
+}
+
+/* 버튼 텍스트 선택 방지 */
+.pagination-button {
+  user-select: none;
+  -webkit-user-select: none; /* Safari */
+  -moz-user-select: none;    /* Firefox */
+  -ms-user-select: none;     /* Internet Explorer/Edge */
+} 
