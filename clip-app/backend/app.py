@@ -354,23 +354,28 @@ def image_proxy():
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
-        response = requests.get(decoded_url, headers=headers, stream=True, timeout=10) # timeout 추가
+        response = requests.get(decoded_url, headers=headers, stream=True, timeout=10)
         response.raise_for_status()  # HTTP 오류 발생 시 예외 발생
 
-        # 원본 Content-Type 유지
-        content_type = response.headers.get('Content-Type', 'image/jpeg') # 기본값 설정
-
-        # 이미지 데이터와 함께 Response 객체 반환
-        return Response(response.iter_content(chunk_size=8192), content_type=content_type)
+        # 원본 Content-Type 유지 및 CORS 헤더 추가
+        content_type = response.headers.get('Content-Type', 'image/jpeg') # 기본값을 image/jpeg로 설정
+        
+        # Flask Response 객체 생성
+        flask_response = Response(response.iter_content(chunk_size=8192), content_type=content_type)
+        flask_response.headers['Access-Control-Allow-Origin'] = '*' # CORS 헤더 추가
+        
+        logger.info(f"Successfully proxied image from {decoded_url} with Content-Type: {content_type}")
+        return flask_response
 
     except requests.exceptions.RequestException as e:
-        logger.error(f"Error fetching image from {decoded_url}: {e}")
+        logger.error(f"Error proxying image from {decoded_url}: {e}")
         # traceback.print_exc() # 디버깅 시 상세 오류 출력
-        return jsonify({'error': f'Failed to fetch image: {str(e)}'}), 500
+        # status_code = e.response.status_code if e.response is not None else 500 # 원본 상태 코드 반영 시도
+        return jsonify({'error': f'Failed to retrieve image: {str(e)}'}), getattr(e.response, 'status_code', 500)
     except Exception as e:
-        logger.error(f"Unexpected error in image_proxy for URL {decoded_url}: {e}")
-        # traceback.print_exc() # 디버깅 시 상세 오류 출력
-        return jsonify({'error': f'An unexpected error occurred: {str(e)}'}), 500
+        logger.error(f"Unexpected error proxying image from {decoded_url}: {e}")
+        traceback.print_exc()
+        return jsonify({'error': 'An unexpected error occurred while retrieving the image'}), 500
 
 if __name__ == '__main__':
     # 서버 실행
