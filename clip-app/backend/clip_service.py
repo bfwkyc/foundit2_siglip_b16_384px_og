@@ -301,21 +301,13 @@ class CLIPService:
 
         if embedding_dim != 768:
             logger.error(f"Incorrect embedding dimension for 'match_api_animal_data_openai'. Expected 768, got {embedding_dim}. Aborting search.")
-            # PGRST202와 유사한 오류 메시지를 명시적으로 로깅 (실제 RPC 오류는 아님)
             logger.error("Simulated PGRST202: The provided vector has an incorrect number of dimensions. Expected 768 dimensions.")
             return []
 
         params = {
-            # "query_embedding": query_embedding.tolist(), 
+            "query_embedding": query_embedding.tolist(), # 최우선으로 query_embedding 추가
             "match_threshold": match_threshold,
         }
-
-        # query_embedding 추가 (중요!)
-        if query_embedding is not None: # 변수명이 query_embedding으로 되어 있을 수 있음, 확인 필요 -> query_embedding으로 가정하고 진행
-            params["query_embedding"] = query_embedding.tolist() # 함수 파라미터 명이 query_embedding 이라면 그것으로 사용
-        else:
-            logger.error("query_embedding (or image_embedding) is None, cannot call Supabase RPC.")
-            return {"error": "query_embedding (or image_embedding) is missing"}
 
         # match_count는 None이 아닐 경우에만 params에 추가
         if match_count is not None:
@@ -348,11 +340,8 @@ class CLIPService:
         try:
             # 대상 RPC 함수 이름 변경
             rpc_function_name = "match_api_animal_data_siglip_b_16_384px"
-            logger.info(f"Calling Supabase RPC function '{rpc_function_name}' with params: "
-                        f"match_threshold={params['match_threshold']}, "
-                        f"match_count={params['match_count']}, "
-                        f"p_org_name_prefix='{params.get('p_org_name_prefix', 'N/A')}', "
-                        f"embedding_dim={embedding_dim}")
+            # 호출 직전 params 전체를 로깅하도록 수정
+            logger.info(f"Calling Supabase RPC function '{rpc_function_name}' with params: {json.dumps(params, cls=NumpyArrayEncoder)}")
 
             response = supabase.rpc(rpc_function_name, params).execute()
 
@@ -450,5 +439,12 @@ class CLIPService:
 
 # 단일 인스턴스 생성
 clip_service = CLIPService()
+
+# Numpy 배열을 JSON으로 직렬화하기 위한 커스텀 인코더
+class NumpyArrayEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return json.JSONEncoder.default(self, obj)
 
 logger.info(f"모델: {clip_service.model.__class__.__name__}, 디바이스: {clip_service.device}")
