@@ -7,7 +7,7 @@ import TextInput from './components/TextInput';
 import ResultView from './components/ResultView';
 import PublicApiResultDetails from './components/PublicApiResultDetails'; // 상세 정보 컴포넌트 추가
 import Pagination from './components/Pagination'; // Pagination 컴포넌트 import 추가
-import { checkHealth, getModels, searchWithImageAndText, searchPublicAnimals } from './api';
+import { checkHealth, getModels, searchWithImageAndText, searchPublicAnimals, uploadUserImage } from './api'; // uploadUserImage 추가
 import rawSidoDataFromFile from './data/sidoCodes.json'; // 시/도 데이터 임포트
 
 // 상세 정보 페이지를 위한 래퍼 컴포넌트
@@ -78,6 +78,8 @@ function App() {
   const [searchResults, setSearchResults] = useState(null); // 이제 searchResults는 항상 배열이나 null
   const [processingTime, setProcessingTime] = useState(null);
   const [error, setError] = useState(null);
+  const [uploadedImageInfo, setUploadedImageInfo] = useState(null); // 사용자 업로드 이미지 정보 (임베딩, ID 등)
+  const [isUploading, setIsUploading] = useState(false); // 이미지 업로드 중 로딩 상태
 
   // 새로운 상태 변수 추가
   const [isPublicSearchLoading, setIsPublicSearchLoading] = useState(false);
@@ -117,6 +119,46 @@ function App() {
     // 컴포넌트 언마운트 또는 selectedImage 변경 시 object URL 해제
     return () => URL.revokeObjectURL(objectUrl);
   }, [selectedImage]);
+
+  // 이미지 선택 및 업로드 핸들러
+  const handleImageSelectedForUpload = async (file) => {
+    if (!file) {
+      setSelectedImage(null);
+      setUploadedImageInfo(null);
+      return;
+    }
+    setSelectedImage(file); // 미리보기용으로 먼저 설정
+    setIsUploading(true);
+    setError(null); // 이전 에러 초기화
+    setUploadedImageInfo(null); // 이전 업로드 정보 초기화
+
+    try {
+      const response = await uploadUserImage(file);
+      // 응답 형식: {embedding: Array, user_image_id: string, message: string}
+      if (response && response.embedding && response.user_image_id) {
+        console.log('Type of response.embedding:', typeof response.embedding);
+        console.log('Is response.embedding an Array?', Array.isArray(response.embedding));
+        console.log('Content of response.embedding (first 10 elements):', response.embedding ? response.embedding.slice(0, 10) : 'null/undefined'); // 임베딩 전체 로깅은 길 수 있으므로 일부만
+
+        setUploadedImageInfo({
+          embedding: response.embedding,
+          userImageId: response.user_image_id
+        });
+        console.log('User image uploaded and embedding received:', response);
+      } else {
+        // 응답은 성공했지만, 예상한 데이터가 없는 경우
+        console.error('업로드 응답 데이터가 유효하지 않습니다:', response);
+        setError('이미지 정보 처리 중 문제가 발생했습니다.');
+        setUploadedImageInfo(null); // 정보 초기화
+      }
+    } catch (err) {
+      console.error('이미지 업로드 실패:', err);
+      setError('이미지 업로드 중 오류가 발생했습니다. 다시 시도해주세요.');
+      setUploadedImageInfo(null); // 에러 시 정보 초기화
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   // 초기 searchResults를 빈 배열로 설정하여, PublicDetailsWrapper 등에서 타입 에러 방지
   useEffect(() => {
@@ -227,35 +269,40 @@ function App() {
     }
   };
 
-  // 공공 DB 검색 수행
+  // 공공 API 동물 검색 수행
   const handlePublicSearch = async () => {
-    if (!selectedImage) {
-      setPublicSearchError('공공 DB 검색을 위해서는 이미지를 먼저 업로드해야 합니다.');
+    // 이미지 업로드를 통한 임베딩 정보가 있는지 확인
+    if (!uploadedImageInfo || !uploadedImageInfo.embedding) {
+      setPublicSearchError('검색을 위해 먼저 이미지를 업로드해주세요.');
       return;
     }
 
-    setIsPublicSearchLoading(true);
-    setPublicSearchError(null);
-    setError(null); // 다른 검색 에러 초기화
+    setIsPublicSearchLoading(true); // 공공 API 검색 로딩 시작
+    setError(null); // 기존 에러 초기화
+    setPublicSearchError(null); // 공공 API 검색 에러 초기화
     setSearchResults([]); // 검색 시작 시 결과 초기화
     setSearchMode('public'); // 검색 모드 설정
     setCurrentPage(1); // 검색 시 첫 페이지로 리셋
 
     try {
-      console.log(`공공 DB 검색 호출: sido=${selectedSido}, threshold=${matchThreshold}`);
-      const result = await searchPublicAnimals(selectedImage, selectedSido, matchThreshold);
-      console.log('공공 DB 검색 결과:', result);
+      console.log('공공 DB 검색 호출:', {
+        sido: selectedSido,
+        threshold: matchThreshold,
+        // 임베딩 데이터는 너무 길 수 있으므로 직접 로깅하지 않음
+      });
+      // uploadedImageInfo 객체 전체가 아닌 .embedding 필드만 전달
+      const result = await searchPublicAnimals(uploadedImageInfo.embedding, selectedSido, matchThreshold);
+      console.log('공공 API 동물 검색 결과:', result);
 
       if (result && result.results && Array.isArray(result.results)) {
         setSearchResults(result.results);
+        setProcessingTime(result.query_info?.processing_time_ms || 0); // 백엔드 응답 구조 변경에 맞춤
       } else if (result && Array.isArray(result)) {
         setSearchResults(result);
       } else {
         setSearchResults([]); // 결과가 없거나 형식 오류 시 빈 배열
         console.warn('공공 DB 검색 결과 형식이 예상과 다릅니다:', result);
       }
-      setProcessingTime(result?.processing_time_ms || result?.query_info?.processing_time_ms || null);
-
     } catch (err) {
       console.error('공공 DB 검색 중 오류 발생:', err);
       let errorMessage = '공공 DB 검색 중 오류가 발생했습니다.';
@@ -389,10 +436,20 @@ function App() {
             <div className="input-column image-upload-column">
               <h2>이미지 업로드</h2>
               <ImageUpload
-                onImageSelected={setSelectedImage}
-                isLoading={isLoading || isPublicSearchLoading}
+                onImageSelected={handleImageSelectedForUpload}
+                isLoading={isUploading || isLoading || isPublicSearchLoading}
                 initialPreviewUrl={imagePreviewForUpload}
               />
+              {isUploading && (
+                <div className="loading-message">
+                  <p>이미지 처리 중... 잠시만 기다려 주세요.</p>
+                </div>
+              )}
+              {error && !publicSearchError && ( // 일반 오류 메시지 (공공 DB 검색 오류가 아닐 때만 표시)
+                <div className="error-message image-upload-error"> 
+                  <p><strong>오류:</strong> {error}</p>
+                </div>
+              )}
             </div>
             
             <div className="input-column options-actions-column">
@@ -528,6 +585,9 @@ function App() {
                 searchType={searchMode} 
                 processingTime={processingTime} 
                 // selectedItemData 및 isViewingDetails 관련 props는 ResultView 내부 또는 라우팅으로 처리
+                // imageUrl 필드는 ResultView 내부의 ResultItem 컴포넌트에서 이미 사용하고 있을 것으로 가정합니다.
+                // 해당 컴포넌트에서 item.imageUrl 또는 item.popfile (공공API 경우) 등을 적절히 사용하고 있는지 확인 필요.
+                // 현재 구조에서는 ResultView에 추가적인 props 전달은 필요 없어 보입니다.
               />
             )}
             {/* 검색 결과가 있을 때만 Pagination 컴포넌트 렌더링 */}

@@ -14,6 +14,8 @@ import mimetypes
 from urllib.parse import quote
 import uuid
 import json
+import traceback
+import time
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -294,88 +296,157 @@ class CLIPService:
 
     def search_api_animals(self, query_embedding: np.ndarray, match_threshold: float = 0.1,
                            match_count: int = None, sido_org_cd: str = None) -> List[Dict]:
-        """Supabase에서 공공 API 데이터 기반 유사 동물 검색 (새로운 768차원 모델 및 RPC 사용)"""
+        """
+        공공 API 동물 데이터 테이블에서 유사도 검색을 수행합니다.
+        Supabase RPC 함수 'match_api_animal_data_siglip_b_16_384px'를 호출합니다.
+
+        Args:
+            query_embedding: 검색 기준이 되는 임베딩 벡터 (Numpy 배열).
+            match_threshold: 유사도 임계값.
+            match_count: 반환할 최대 결과 수.
+            sido_org_cd: 검색할 시/도 orgCd (공공데이터 포털 기준). None이면 전체 검색.
+
+        Returns:
+            검색된 동물 정보 리스트. 각 항목은 딕셔너리 형태.
+        """
+        rpc_function_name = 'match_api_animal_data_siglip_b_16_384px'
         
-        if query_embedding is None:
-            logger.error("Query embedding is None for API search, cannot proceed.")
+        # 입력된 query_embedding을 Python 리스트로 변환
+        if isinstance(query_embedding, np.ndarray):
+            query_embedding_list = query_embedding.tolist()
+        elif isinstance(query_embedding, list):
+            query_embedding_list = query_embedding
+        else:
+            logger.error(f"Invalid type for query_embedding: {type(query_embedding)}. Expected numpy.ndarray or list.")
             return []
 
-        # 입력 임베딩 차원 로깅 및 확인
-        embedding_dim = query_embedding.shape[0]
-        logger.info(f"search_api_animals called with embedding_dim: {embedding_dim}, match_threshold: {match_threshold}, match_count: {match_count}, sido_org_cd: {sido_org_cd}")
-
-        if embedding_dim != 768:
-            logger.error(f"Incorrect embedding dimension for 'match_api_animal_data_openai'. Expected 768, got {embedding_dim}. Aborting search.")
-            logger.error("Simulated PGRST202: The provided vector has an incorrect number of dimensions. Expected 768 dimensions.")
-            return []
-
+        # sido_org_cd를 orgnm prefix로 변환 시도 (sido_map 사용)
+        # 프론트엔드에서 이미 orgCd가 아닌 orgNm의 prefix를 전달할 수도 있으므로,
+        # 이 부분은 app.py 또는 search_public_api_by_embedding에서 처리하는 것이 더 적절할 수 있습니다.
+        # 현재는 sido_org_cd가 이미 orgnm prefix라고 가정하거나, None으로 처리합니다.
+        # 또는, sido_code를 직접 p_org_name_prefix로 사용하도록 수정. (현재 sido_org_cd는 orgCd)
+        
+        # orgnm_prefix = None
+        # if sido_org_cd and self.sido_map:
+        #     # sido_map은 orgCd -> orgdownNm 형태. 
+        #     # RPC 함수는 orgnm의 prefix를 기대하므로, 여기서 변환이 필요할 수 있음.
+        #     # 예: "서울특별시", "경기도" 등. 하지만 RPC 함수 SQL을 보면 sido_org_cd가 orgnm prefix로 직접 사용됨.
+        #     # 따라서 sido_org_cd가 이미 orgnm prefix 형태라고 가정하거나, 
+        #     # 혹은 RPC 함수가 orgCd를 받아 내부적으로 처리하도록 수정되어야 함.
+        #     # 현재 SQL 대로면, sido_org_cd는 이미 "서울", "경기" 같은 prefix여야 함.
+        #     # 프론트엔드에서 넘어오는 sido_code는 영문 시도 코드일 가능성이 높으므로,
+        #     # 여기서 매핑 또는 변환 과정이 필요.
+        #     # 지금은 직접 sido_org_cd를 p_org_name_prefix로 사용.
+        #     orgnm_prefix = sido_org_cd 
+        
+        # RPC 함수 호출을 위한 파라미터 준비
+        # DB 함수 시그니처: match_api_animal_data_siglip_b_16_384px(embedding_dim, match_count, match_threshold, p_org_name_prefix, query_embedding)
         params = {
-            "query_embedding": query_embedding.tolist(), # 최우선으로 query_embedding 추가
-            "match_threshold": match_threshold,
+            'query_embedding': query_embedding_list,  # 실제 임베딩 값 (리스트)
+            'match_threshold': float(match_threshold),  # 유사도 임계값
+            'match_count': int(match_count) if match_count is not None else 30, # 결과 수 (기본값 30)
+            'p_org_name_prefix': sido_org_cd, # 시/도 이름 접두사 (None일 수 있음)
+            'embedding_dim': 768 # 모델 임베딩 차원 (SigLIP B/16 @384px)
         }
 
-        # match_count는 None이 아닐 경우에만 params에 추가
-        if match_count is not None:
-            params["match_count"] = match_count
-        else: # 기본값 설정 (예: 10) - Supabase 함수 기본값에 의존할 수도 있음
-            params["match_count"] = 10 # 또는 함수에서 정의된 기본값 사용
-            logger.info(f"match_count is None, using default value: {params['match_count']}")
-
-        # embedding_dim 파라미터 추가
-        params["embedding_dim"] = embedding_dim
-
-        # 시/도 코드 매핑 및 p_org_name_prefix 파라미터 설정
-        p_org_name_prefix_value = None
-        if sido_org_cd:
-            if self.sido_map:
-                p_org_name_prefix_value = self.sido_map.get(str(sido_org_cd)) # sido_org_cd를 문자열로 조회
-                if p_org_name_prefix_value:
-                    params["p_org_name_prefix"] = p_org_name_prefix_value
-                    logger.info(f"Mapped sido_org_cd '{sido_org_cd}' to p_org_name_prefix '{p_org_name_prefix_value}'.")
-                else:
-                    logger.warning(f"Failed to map sido_org_cd '{sido_org_cd}' to a known org_name_prefix. Searching without sido filter.")
-            else:
-                logger.warning("Sido map is not loaded or empty. Cannot apply sido_org_cd filter.")
-        else:
-            logger.info("sido_org_cd not provided. Searching without sido filter.")
-            # p_org_name_prefix를 명시적으로 None으로 전달하거나 파라미터에서 제외 (함수 정의에 따라 다름)
-            # 여기서는 params에 추가하지 않아 함수 기본값(모든 지역)을 사용하도록 함
-            # params["p_org_name_prefix"] = None # 필요 시 명시적 None 전달
+        logger.info(f"Calling RPC function '{rpc_function_name}' with params: {list(params.keys())}")
+        # logger.debug(f"RPC params content: query_embedding type {type(params['query_embedding'])}, first 3: {str(params['query_embedding'][:3]) if isinstance(params['query_embedding'], list) else 'N/A'}, threshold: {params['match_threshold']}, count: {params['match_count']}, org_prefix: {params['p_org_name_prefix']}, dim: {params['embedding_dim']}")
 
         try:
-            # 대상 RPC 함수 이름 변경
-            rpc_function_name = "match_api_animal_data_siglip_b_16_384px"
-            # 호출 직전 params 전체를 로깅하도록 수정
-            logger.info(f"Calling Supabase RPC function '{rpc_function_name}' with params: {json.dumps(params, cls=NumpyArrayEncoder)}")
-
             response = self.supabase.rpc(rpc_function_name, params).execute()
-
-            if hasattr(response, 'data') and response.data:
-                logger.info(f"Supabase RPC '{rpc_function_name}' call successful. Found {len(response.data)} animals from public API data.")
-                # 데이터 후처리 (예: 'id' 필드 통일)
+            
+            if response.data:
+                # imageUrl 필드 추가 (popfile1 사용, 프록시 URL로 변환)
+                # 이 로직은 search_public_api_by_embedding 함수로 이동하거나 여기서 바로 처리
+                results = []
                 for item in response.data:
-                    # 공공 API 데이터의 경우 'desertionNo'를 'id'로 사용 가능
-                    if 'id' not in item and 'desertionNo' in item:
-                        item['id'] = str(item['desertionNo']) # desertionNo는 문자열로 통일
-                    if 'similarity' not in item and 'similarity_score' in item: # RPC 함수 반환 필드명 확인 필요
-                         item['similarity'] = item['similarity_score']
-
-                return response.data
-            elif hasattr(response, 'error') and response.error:
-                error_details = response.error
-                # PGRST202 (잘못된 차원) 오류를 명시적으로 확인하고 로깅
-                if "PGRST202" in str(error_details) and "different vector dimensions" in str(error_details).lower():
-                     logger.error(f"Supabase RPC '{rpc_function_name}' call failed with PGRST202: Different vector dimensions. "
-                                  f"Client-side check passed (dim={embedding_dim}), but server rejected. Error: {error_details}")
-                else:
-                    logger.error(f"Error calling Supabase RPC '{rpc_function_name}': {error_details}")
-                return []
+                    # 기본 popfile 값 설정
+                    popfile_url = item.get('popfile1')
+                    
+                    # popfile_url이 있고, 전체 URL이 아닌 경우 (예: '/comm/getImage?imagekey=...')
+                    # 또는 http로 시작하지 않는 경우 프록시 URL로 구성
+                    # 공공 API의 popfile은 전체 URL 형태 ("http://www.animal.go.kr/files/shelter/2023/...")
+                    # 이미지가 정상적으로 표시되지 않는 경우를 대비하여 프록시 URL 사용 고려 가능
+                    # current_backend_url = os.getenv('REACT_APP_BACKEND_URL', 'http://localhost:5002') # .env 파일 또는 설정에서 가져오도록 수정
+                    
+                    # item['imageUrl'] = f"{current_backend_url}/api/image-proxy?url={quote(popfile_url)}" if popfile_url else None
+                    
+                    # 직접 URL 사용 (프론트엔드에서 직접 로드 시도, 안될 경우 프록시 고민)
+                    item['imageUrl'] = popfile_url
+                    results.append(item)
+                return results
             else:
-                logger.warning(f"No data or error in Supabase RPC '{rpc_function_name}' response. Returning empty list.")
-                return []
+                # 오류가 없지만 데이터가 없는 경우 (예: 검색 결과 없음)
+                # response.error가 None이고 response.data가 비어있거나 None일 수 있음
+                if hasattr(response, 'error') and response.error:
+                    logger.error(f"Error in RPC call to {rpc_function_name}: {response.error}")
+                    # 에러 객체의 세부 내용을 로깅 (예: response.error.message, response.error.details)
+                    # APIError 객체일 경우, response.error는 dict 형태일 수 있음
+                    if isinstance(response.error, dict):
+                        logger.error(f"RPC Error details: code={response.error.get('code')}, message={response.error.get('message')}, details={response.error.get('details')}")
+                    else:
+                        logger.error(f"RPC Error object: {response.error}")
+
+                return [] # 데이터가 없으면 빈 리스트 반환
         except Exception as e:
-            logger.error(f"Exception during Supabase RPC '{rpc_function_name}' call: {e}", exc_info=True) # 스택 트레이스 포함
+            logger.error(f"Exception in search_api_animals: {e}")
+            logger.error(traceback.format_exc()) # 전체 트레이스백 로깅
             return []
+
+    def search_public_api_by_embedding(self, query_embedding: List[float], 
+                                     sido_code: Optional[str] = None, 
+                                     match_threshold: float = 0.1, 
+                                     match_count: int = 30,
+                                     embedding_dim: int = 768) -> Tuple[List[Dict], Dict]: # 반환 타입 명시
+        """
+        사용자 이미지 임베딩을 기반으로 공공 API 데이터에서 유사 동물 검색.
+        내부적으로 search_api_animals를 호출합니다.
+        """
+        start_time = time.time() # 코드 추가: 시작 시간 기록
+        logger.info(f"search_public_api_by_embedding called with sido_code: {sido_code}, threshold: {match_threshold}, count: {match_count}")
+
+        # sido_code (예: "6110000")를 sido_org_nm_prefix (예: "서울특별시")로 변환 로직 추가 필요
+        # 현재는 sido_code가 RPC 함수가 기대하는 orgnm prefix라고 가정.
+        # 또는 RPC 함수가 orgCd를 직접 다루도록 수정.
+        # 공공 API 명세의 시도 코드는 orgCd 이므로, 이를 orgNm으로 변환해야 함.
+        # 예를 들어, 프론트엔드에서 sido "6110000" (서울특별시)를 보내면,
+        # RPC의 p_org_name_prefix 파라미터에는 "서울특별시" 또는 "서울" 같은 문자열이 들어가야 함.
+        
+        # sido_code (orgCd)를 sido_map을 사용하여 orgdownNm (예: "서울특별시")으로 변환
+        actual_sido_org_cd_for_rpc = None
+        if sido_code and self.sido_map:
+            actual_sido_org_cd_for_rpc = self.sido_map.get(sido_code) # orgdownNm (예: "서울특별시")
+            if not actual_sido_org_cd_for_rpc:
+                logger.warning(f"Sido code {sido_code} not found in sido_map. Searching all regions.")
+        elif sido_code: # sido_map이 로드되지 않았거나 sido_code가 맵에 없는 경우
+             logger.warning(f"Sido map not available or sido code {sido_code} not found. Searching all regions or using raw sido_code if RPC handles it.")
+             # 이 경우, sido_code를 그대로 넘기거나 (RPC가 orgCd도 처리한다면), None으로 처리하여 전체 검색
+             # 현재 SQL 함수는 orgnm의 prefix를 기대하므로, 매핑되지 않으면 None으로 하는 것이 안전.
+             actual_sido_org_cd_for_rpc = None # 또는 sido_code 원본을 넘길지 결정 필요
+
+        # query_embedding이 이미 Python 리스트라고 가정 (app.py에서 타입 검증 및 변환 완료)
+        # search_api_animals 함수는 numpy 배열 또는 리스트를 처리할 수 있도록 수정됨
+        results = self.search_api_animals(
+            query_embedding=np.array(query_embedding), # search_api_animals는 np.array를 받을 수 있음
+            match_threshold=match_threshold,
+            match_count=match_count,
+            sido_org_cd=actual_sido_org_cd_for_rpc # 변환된 시/도 이름 prefix 또는 원본 sido_code (또는 None)
+        )
+        
+        processing_time_ms = (time.time() - start_time) * 1000 # 코드 추가: 처리 시간 계산
+        logger.info(f"search_public_api_by_embedding completed. Found {len(results)} results. Processing time: {processing_time_ms:.2f} ms")
+
+        query_info = {
+            'sido_code_sent': sido_code,
+            'sido_org_cd_used_for_rpc': actual_sido_org_cd_for_rpc,
+            'match_threshold': match_threshold,
+            'match_count': match_count,
+            'embedding_dim_assumed': embedding_dim, # 실제 RPC에 전달된 값은 search_api_animals 내부에서 고정
+            'model_name_used_for_embedding': os.getenv("MODEL_NAME", "google/siglip-base-patch16-384"),
+            'results_count': len(results),
+            'processing_time_ms': processing_time_ms # 코드 추가: query_info에 처리 시간 포함
+        }
+        return results, query_info
 
     def get_embedding_details_by_id(self, result_id: int) -> Optional[Dict]:
         """ID를 사용하여 Supabase에서 특정 임베딩의 상세 정보 조회 (image_url 포함)"""
