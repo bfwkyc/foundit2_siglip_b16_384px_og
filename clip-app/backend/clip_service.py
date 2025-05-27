@@ -367,12 +367,18 @@ class CLIPService:
                     # 또는 http로 시작하지 않는 경우 프록시 URL로 구성
                     # 공공 API의 popfile은 전체 URL 형태 ("http://www.animal.go.kr/files/shelter/2023/...")
                     # 이미지가 정상적으로 표시되지 않는 경우를 대비하여 프록시 URL 사용 고려 가능
-                    # current_backend_url = os.getenv('REACT_APP_BACKEND_URL', 'http://localhost:5002') # .env 파일 또는 설정에서 가져오도록 수정
+                    current_backend_url = os.getenv('REACT_APP_BACKEND_URL', 'http://localhost:5002') # .env 파일 또는 설정에서 가져오도록 수정
                     
                     # item['imageUrl'] = f"{current_backend_url}/api/image-proxy?url={quote(popfile_url)}" if popfile_url else None
                     
-                    # 직접 URL 사용 (프론트엔드에서 직접 로드 시도, 안될 경우 프록시 고민)
-                    item['imageUrl'] = popfile_url
+                    # 백엔드 프록시 URL로 변환하여 할당
+                    if popfile_url:
+                         # quote 함수를 사용하여 URL을 안전하게 인코딩
+                        encoded_popfile_url = quote(popfile_url, safe='') # safe=''는 모든 문자를 인코딩합니다.
+                        item['imageUrl'] = f"{current_backend_url}/api/image-proxy?url={encoded_popfile_url}"
+                    else:
+                        item['imageUrl'] = None
+                    
                     results.append(item)
                 return results
             else:
