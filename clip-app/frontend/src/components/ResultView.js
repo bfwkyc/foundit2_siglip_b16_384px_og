@@ -62,19 +62,13 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
   const isPublicApiResult = !!desertionno; 
 
   const displayBreed = isPublicApiResult ? (kindnm || upkindnm || '정보 없음') : (result.breed || '알 수 없음');
-  const displayImageUrl = isPublicApiResult 
-    ? (popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(popfile1)}` : null) 
-    : (result.image_url ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(result.image_url)}` : null);
+  // 이미지 프록시 URL 생성 로직 변경: 백엔드에서 통일된 imageUrl 필드 사용
+  const displayImageUrl = result.imageUrl; // 백엔드에서 제공하는 imageUrl 필드를 직접 사용
   // 로컬 DB 검색 결과의 features를 사용하려면 result.features 직접 접근
   const displayFeatures = isPublicApiResult ? specialmark : (result.features || '정보 없음');
   const displayColor = isPublicApiResult ? colorcd : (result.color || '정보 없음');
   const displayAge = isPublicApiResult ? age : (result.age_group || '정보 없음');
   const displayAnimalType = isPublicApiResult ? upkindnm : (result.animal_type || '기타 동물');
-
-  // 이미지 프록시 URL 생성 로직 변경: 직접 URL 사용
-  const imageUrl = result.similarity // 로컬 이미지 결과인 경우
-    ? popfile1 // popfile1 우선 사용 (직접 URL 사용)
-    : result.image_url; // 공공 API 결과인 경우 image_url 사용 (직접 URL 사용)
 
   // Helper function to display sex
   const getSexDisplay = (sexCode) => {

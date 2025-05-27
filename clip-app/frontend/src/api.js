@@ -108,26 +108,66 @@ export const getResultDetails = async (resultId) => {
 };
 
 // 공공 DB에서 유기동물 검색
-export const searchPublicAnimals = async (imageFile, sido, threshold) => {
-  const formData = new FormData();
-  formData.append('image', imageFile);
+export const searchPublicAnimals = async (embedding, sido, threshold) => {
+  // const formData = new FormData(); // FormData를 사용하지 않음
+  // formData.append('image', imageFile); // 이미지 파일 대신 임베딩 직접 전송
+  
+  const payload = {
+    embedding: embedding, // 백엔드에서 받을 키 이름 (예: 'embedding')
+  };
+
   if (sido) {
-    formData.append('sido', sido);
+    // formData.append('sido', sido);
+    payload.sido = sido; // 백엔드에서 받을 키 이름 (예: 'sido')
   }
   if (threshold !== undefined && threshold !== null) {
-    formData.append('match_threshold', threshold);
+    // formData.append('match_threshold', threshold);
+    payload.match_threshold = threshold; // 백엔드에서 받을 키 이름 (예: 'match_threshold')
   }
 
   try {
-    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search_public_animals`, formData, {
+    // const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search_public_animals`, formData, { // FormData 대신 JSON 페이로드 사용
+    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search_public_animals`, payload, { // JSON 페이로드 전송
       headers: {
-        'Content-Type': 'multipart/form-data',
+        // 'Content-Type': 'multipart/form-data', // Content-Type을 application/json으로 변경 (백엔드 설정에 따라 다를 수 있음)
+        'Content-Type': 'application/json', 
         'ngrok-skip-browser-warning': 'true' 
       },
     });
     return response.data;
   } catch (error) {
     console.error("공공 API 동물 검색 실패:", error);
+    if (error.response) {
+        console.error('Error data:', error.response.data);
+        console.error('Error status:', error.response.status);
+        console.error('Error headers:', error.response.headers);
+    } else if (error.request) {
+        console.error('Error request:', error.request);
+    } else {
+        console.error('Error message:', error.message);
+    }
+    throw error;
+  }
+};
+
+// 사용자 이미지 업로드 및 임베딩/ID 반환
+export const uploadUserImage = async (imageFile) => {
+  console.log("uploadUserImage 호출", { imageFile });
+  const formData = new FormData();
+  formData.append('image', imageFile);
+
+  try {
+    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/upload_user_image`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        'ngrok-skip-browser-warning': 'true'
+      },
+    });
+    console.log("사용자 이미지 업로드 API 응답:", response.data);
+    // 백엔드 응답 형식: {"embedding": [0.1, ...], "user_image_id": "uuid", "message": "success"}
+    return response.data; 
+  } catch (error) {
+    console.error("사용자 이미지 업로드 실패:", error);
     if (error.response) {
         console.error('Error data:', error.response.data);
         console.error('Error status:', error.response.status);

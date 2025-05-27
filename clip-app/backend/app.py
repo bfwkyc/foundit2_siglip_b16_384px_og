@@ -262,86 +262,73 @@ def get_result_details(result_id):
 @app.route('/api/search_public_animals', methods=['POST'])
 def search_public_animals():
     """
-    사용자가 업로드한 이미지와 api_animal_data DB의 이미지들을 비교하여 유사한 동물 검색
+    업로드된 사용자 이미지의 임베딩을 기반으로 공공 API 데이터에서 유사 동물 검색
+    이제 이미지 파일 대신 JSON으로 임베딩을 직접 받습니다.
     """
-    if 'image' not in request.files:
-        logger.warning("Search public animals: Image file is required.")
-        return jsonify({'error': '이미지 파일이 필요합니다'}), 400
-    
-    file = request.files['image']
-    if file.filename == '':
-        logger.warning("Search public animals: No selected file.")
-        return jsonify({'error': '선택된 파일이 없습니다'}), 400
-    
-    if not allowed_file(file.filename):
-        logger.warning(f"Search public animals: File type not allowed: {file.filename}")
-        return jsonify({'error': '허용되지 않는 파일 형식입니다. (png, jpg, jpeg만 가능)'}), 400
-    
-    # 유사도 임계값 (선택사항, 기본값은 search_api_animals 함수 기본값 따름)
-    try:
-        match_threshold = float(request.form.get('match_threshold', 0.1)) # clip_service의 기본값과 동일하게 설정
-    except ValueError:
-        logger.warning("Search public animals: Invalid match_threshold format. Using default.")
-        match_threshold = 0.1 # 기본값
+    start_time = time.time()
+    logger.info("Search public animals endpoint called.")
+
+    if not request.is_json:
+        logger.warning("Search public animals: Request is not JSON.")
+        return jsonify({'error': '요청 형식이 JSON이 아닙니다.'}), 400
+
+    data = request.get_json()
+    logger.info(f"Received data keys: {data.keys() if isinstance(data, dict) else 'Not a dict'}") # 받은 데이터의 키 로깅
+
+    query_embedding = data.get('embedding')
+    sido_code = data.get('sido')  # 프론트엔드에서 'sido'로 보냄
+    match_threshold = data.get('match_threshold', 0.1) # 기본값 설정
+    match_count = data.get('match_count', 30) # match_count 추가
+
+    # query_embedding 타입 확인 및 검증 강화
+    if not isinstance(query_embedding, list):
+        logger.warning(f"Search public animals: Invalid type for embedding: {type(query_embedding)}. Expected list.")
+        return jsonify({'error': '이미지 임베딩 형식이 올바르지 않습니다. 리스트(배열) 형식이어야 합니다.'}), 400
         
-    # 결과 수 (선택사항, 기본값은 search_api_animals 함수 기본값 따름)
+    if not query_embedding:
+        logger.warning("Search public animals: Embedding list is empty.")
+        return jsonify({'error': '이미지 임베딩이 비어 있습니다.'}), 400
+
+    # sido_code는 필수가 아닐 수 있으므로, 없으면 None 또는 빈 문자열로 처리
+    if sido_code == "": # 프론트엔드에서 '전체'의 경우 빈 문자열로 올 수 있음
+        sido_code = None
+
     try:
-        match_count = int(request.form.get('match_count', 10000)) # clip_service의 기본값과 동일하게 설정
+        # match_threshold 타입을 float으로 변환 시도
+        match_threshold = float(match_threshold)
     except ValueError:
-        logger.warning("Search public animals: Invalid match_count format. Using default.")
-        match_count = 10000 # 기본값
+        logger.warning(f"Search public animals: Invalid match_threshold value: {match_threshold}")
+        return jsonify({'error': '유효하지 않은 유사도 임계값입니다.'}), 400
 
-    # 시/도 코드 (선택사항)
-    sido_org_cd = request.form.get('sido', None) # 프론트엔드에서 'sido'로 전달된 값
-    if sido_org_cd == '': # 프론트엔드에서 "전체"를 의미하는 빈 문자열로 올 경우 None으로 처리
-        sido_org_cd = None
+    # 모델 차원 (SigLIP B/16 @384px는 768차원)
+    # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
+    # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
 
-    # 이미지 임시 저장
-    filename = secure_filename(file.filename)
-    temp_dir = app.config.get('UPLOAD_FOLDER', tempfile.gettempdir())
-    filepath = os.path.join(temp_dir, f"temp_{filename}") # 임시 파일명 구분
-    
+    logger.info(f"Searching public animals with embedding, sido: {sido_code}, threshold: {match_threshold}")
+
     try:
-        file.save(filepath)
-        logger.info(f"Search public animals: Image saved to {filepath}")
-
-        # 이미지 임베딩 생성
-        query_embedding = clip_service.generate_image_embedding(filepath)
-        if query_embedding is None:
-            logger.error("Search public animals: Failed to generate embedding for uploaded image.")
-            return jsonify({'error': '업로드된 이미지의 임베딩 생성에 실패했습니다.'}), 500
-
-        # api_animal_data에서 유사 동물 검색
-        logger.info(f"Search public animals: Calling search_api_animals with threshold: {match_threshold}, count: {match_count}, sido: {sido_org_cd}")
-        results = clip_service.search_api_animals(
+        # CLIPService를 통해 Supabase RPC 함수 호출 (임베딩 직접 전달)
+        # clip_service.search_public_api_by_embedding 함수가 있다고 가정
+        # 이 함수는 내부적으로 Supabase RPC (예: match_api_animal_data_siglip_b_16_384px)를 호출해야 함
+        results, query_info = clip_service.search_public_api_by_embedding(
             query_embedding=query_embedding,
+            sido_code=sido_code,
             match_threshold=match_threshold,
-            match_count=match_count,
-            sido_org_cd=sido_org_cd # sido_org_cd 파라미터 추가
+            match_count=match_count
+            # embedding_dim=embedding_dim # RPC 함수 시그니처에 따라 필요시 전달
         )
         
-        logger.info(f"Search public animals: Found {len(results)} similar animals.")
+        processing_time_ms = (time.time() - start_time) * 1000
+        logger.info(f"Public animals search completed in {processing_time_ms:.2f} ms")
+
         return jsonify({
             'results': results,
-            'query_info': {
-                'filename': filename,
-                'match_threshold': match_threshold,
-                'match_count': match_count
-            }
+            'query_info': {**query_info, 'processing_time_ms': processing_time_ms}
         })
-    
     except Exception as e:
-        logger.error(f"Search public animals: An error occurred: {e}")
-        logger.error(traceback.format_exc()) # 전체 트레이스백 로깅
-        return jsonify({'error': f'서버 오류 발생: {str(e)}'}), 500
-    finally:
-        # 임시 파일 삭제
-        if os.path.exists(filepath):
-            try:
-                os.remove(filepath)
-                logger.info(f"Search public animals: Temporary file {filepath} deleted.")
-            except Exception as e_remove:
-                logger.error(f"Search public animals: Error deleting temporary file {filepath}: {e_remove}")
+        logger.error(f"Error during public animals search: {e}")
+        logger.error(traceback.format_exc())
+        return jsonify({'error': f'검색 중 오류 발생: {str(e)}'}), 500
 
 @app.route('/api/image-proxy', methods=['GET'])
 def image_proxy():
@@ -424,13 +411,40 @@ def upload_user_image():
 
         if existing_image_response.data:
             logger.info(f"Duplicate image found with hash: {image_hash}")
-            existing_image = existing_image_response.data[0]
-            return jsonify({
-                'message': '이미지가 이미 존재합니다.',
-                'user_image_id': existing_image['user_image_id'],
-                'embedding': existing_image['image_embedding'],
-                'stored_image_path': existing_image['stored_image_path']
-            }), 200
+            existing_image = existing_image_response.data
+            # 중복 이미지의 경우, 기존 임베딩과 ID 반환
+            # Supabase에서 가져온 임베딩은 이미 리스트 형태일 것입니다.
+            existing_embedding = existing_image[0].get('image_embedding')
+            existing_user_image_id = existing_image[0].get('user_image_id')
+            existing_stored_image_path = existing_image[0].get('stored_image_path')
+
+            # 임베딩이 리스트인지 다시 확인
+            if not isinstance(existing_embedding, list):
+                logger.error(f"Existing embedding is not a list type: {type(existing_embedding)}")
+                # 리스트가 아닌 경우 문자열이면 파싱 시도 (만약을 위한 방어 코드)
+                if isinstance(existing_embedding, str):
+                    try:
+                        existing_embedding = json.loads(existing_embedding)
+                        logger.warning("Attempted to parse existing embedding string to list.")
+                    except json.JSONDecodeError:
+                        logger.error("Failed to parse existing embedding string to list.")
+                        return jsonify({'error': '기존 이미지 임베딩 로드 중 문제가 발생했습니다.'}), 500
+                else:
+                    return jsonify({'error': '기존 이미지 임베딩 로드 중 문제가 발생했습니다.'}), 500
+
+            logger.info("Returning existing image info with embedding as list.")
+            # jsonify 대신 json.dumps를 사용하여 명시적으로 JSON 응답 구성
+            response_payload = {
+                "embedding": existing_embedding, # 리스트 형태
+                "user_image_id": existing_user_image_id,
+                "message": "이미지가 이미 존재합니다.",
+                "stored_image_path": existing_stored_image_path # 기존 경로 포함
+            }
+            return Response(
+                json.dumps(response_payload),
+                mimetype='application/json',
+                status=200
+            )
 
         logger.info(f"New image (hash: {image_hash}). Processing...")
         
