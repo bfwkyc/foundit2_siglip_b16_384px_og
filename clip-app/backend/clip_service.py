@@ -316,6 +316,8 @@ class CLIPService:
             params["match_count"] = 10 # 또는 함수에서 정의된 기본값 사용
             logger.info(f"match_count is None, using default value: {params['match_count']}")
 
+        # embedding_dim 파라미터 추가
+        params["embedding_dim"] = embedding_dim
 
         # 시/도 코드 매핑 및 p_org_name_prefix 파라미터 설정
         p_org_name_prefix_value = None
