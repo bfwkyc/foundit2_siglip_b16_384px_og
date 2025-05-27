@@ -8,10 +8,14 @@ import json
 import time
 from datetime import datetime
 from clip_service import CLIPService
+# from clip_service import supabase # supabase 객체를 직접 사용하려면 주석 해제 또는 clip_service.supabase 사용
 import tempfile
 from dotenv import load_dotenv
 import requests
 from urllib.parse import unquote
+import hashlib
+import uuid
+from io import BytesIO
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -378,6 +382,145 @@ def image_proxy():
         logger.error(f"Unexpected error proxying image from {decoded_url}: {e}")
         traceback.print_exc()
         return jsonify({'error': 'An unexpected error occurred while retrieving the image'}), 500
+
+@app.route('/api/upload_user_image', methods=['POST'])
+def upload_user_image():
+    if 'image' not in request.files:
+        logger.warning("Upload attempt without image file.")
+        return jsonify({'error': '이미지 파일이 필요합니다'}), 400
+
+    file = request.files['image']
+    if file.filename == '':
+        logger.warning("Upload attempt with empty filename.")
+        return jsonify({'error': '선택된 파일이 없습니다'}), 400
+
+    if not allowed_file(file.filename):
+        logger.warning(f"Upload attempt with not allowed file type: {file.filename}")
+        return jsonify({'error': '허용되지 않는 파일 형식입니다 (png, jpg, jpeg 허용)'}), 400
+
+    name = request.form.get('name')
+    upkindnm = request.form.get('upkindnm')
+    kindnm = request.form.get('kindnm')
+    sexcd = request.form.get('sexcd')
+    colorcd = request.form.get('colorcd')
+    neuteryn = request.form.get('neuteryn')
+    specialmark = request.form.get('specialmark')
+    missing_date = request.form.get('missing_date')
+    missing_location = request.form.get('missing_location')
+    missing_details = request.form.get('missing_details')
+    original_filename_secure = secure_filename(file.filename) # 원본 파일명 안전하게 처리
+
+    try:
+        image_bytes = file.read()
+        file.seek(0) 
+
+        image_hash = hashlib.sha256(image_bytes).hexdigest()
+        logger.info(f"Image hash calculated: {image_hash} for filename: {original_filename_secure}")
+
+        existing_image_response = clip_service.supabase.table('api_animal_data_siglip_b_16_384px_user') \
+            .select('user_image_id, image_embedding, stored_image_path') \
+            .eq('image_hash', image_hash) \
+            .execute()
+
+        if existing_image_response.data:
+            logger.info(f"Duplicate image found with hash: {image_hash}")
+            existing_image = existing_image_response.data[0]
+            return jsonify({
+                'message': '이미지가 이미 존재합니다.',
+                'user_image_id': existing_image['user_image_id'],
+                'embedding': existing_image['image_embedding'],
+                'stored_image_path': existing_image['stored_image_path']
+            }), 200
+
+        logger.info(f"New image (hash: {image_hash}). Processing...")
+        
+        temp_dir = app.config['UPLOAD_FOLDER']
+        # UUID를 파일명에 추가하여 중복 방지 및 고유성 확보
+        temp_filename = f"{str(uuid.uuid4())}_{original_filename_secure}"
+        temp_filepath = os.path.join(temp_dir, temp_filename)
+        
+        with open(temp_filepath, 'wb') as temp_f:
+            temp_f.write(image_bytes) # image_bytes를 직접 사용
+        
+        logger.info(f"Image temporarily saved to: {temp_filepath}")
+
+        stored_image_url = clip_service._upload_image_to_storage(temp_filepath, destination_path_prefix="user_uploads/")
+        
+        if not stored_image_url:
+            if os.path.exists(temp_filepath):
+                os.remove(temp_filepath)
+            logger.error(f"Failed to upload image to Supabase Storage for hash: {image_hash}")
+            return jsonify({'error': 'Supabase Storage에 이미지 업로드 실패'}), 500
+        
+        logger.info(f"Image uploaded to Supabase Storage: {stored_image_url}")
+
+        image_embedding_np = clip_service.generate_image_embedding(temp_filepath)
+        if image_embedding_np is None:
+            if os.path.exists(temp_filepath):
+                os.remove(temp_filepath)
+            logger.error(f"Failed to generate image embedding for hash: {image_hash}")
+            return jsonify({'error': '이미지 임베딩 생성 실패'}), 500
+        
+        image_embedding_list = image_embedding_np.tolist()
+        logger.info(f"Image embedding generated for hash: {image_hash}")
+
+        if os.path.exists(temp_filepath):
+            os.remove(temp_filepath)
+            logger.info(f"Temporary file deleted: {temp_filepath}")
+
+        user_image_id = str(uuid.uuid4())
+        
+        insert_data = {
+            'user_image_id': user_image_id,
+            'image_hash': image_hash,
+            'image_embedding': image_embedding_list,
+            'original_filename': original_filename_secure, # 안전한 파일명 사용
+            'stored_image_path': stored_image_url,
+            'name': name,
+            'upkindnm': upkindnm,
+            'kindnm': kindnm,
+            'sexcd': sexcd,
+            'colorcd': colorcd,
+            'neuteryn': neuteryn,
+            'specialmark': specialmark,
+            'missing_date': missing_date,
+            'missing_location': missing_location,
+            'missing_details': missing_details
+        }
+        insert_data_cleaned = {k: v for k, v in insert_data.items() if v is not None}
+
+        insert_response = clip_service.supabase.table('api_animal_data_siglip_b_16_384px_user') \
+            .insert(insert_data_cleaned) \
+            .execute()
+
+        if hasattr(insert_response, 'data') and insert_response.data:
+            # 응답 데이터가 실제로 있는지, 그리고 비어있지 않은지 확인 (특히 v1 -> v2 마이그레이션시 주의)
+            # Supabase python v2에서는 성공 시 data가 있고, 그 안에 실제 insert된 row가 list로 반환됨
+            # 여기서는 data가 존재하고, 그 list의 길이가 0보다 크면 성공으로 간주 (실제로는 1일 것)
+            if len(insert_response.data) > 0:
+                logger.info(f"New image data saved to DB with user_image_id: {user_image_id}")
+                return jsonify({
+                    'message': '이미지 업로드 및 처리 성공',
+                    'user_image_id': user_image_id,
+                    'embedding': image_embedding_list,
+                    'stored_image_path': stored_image_url
+                }), 201
+            else:
+                logger.error(f"DB insert successful according to status, but no data returned in response. Hash: {image_hash}, Response: {insert_response}")
+                return jsonify({'error': 'DB 저장 응답에 데이터가 없습니다.'}), 500
+        elif hasattr(insert_response, 'error') and insert_response.error:
+            error_message = f"DB 저장 실패: {insert_response.error.message if hasattr(insert_response.error, 'message') else insert_response.error}"
+            logger.error(f"{error_message} for hash: {image_hash}. Details: {insert_response.error}")
+            return jsonify({'error': error_message}), 500
+        else:
+            # 예상치 못한 응답 (오류도 없고 데이터도 없는 경우 등)
+            logger.error(f"DB insert attempt for hash {image_hash} resulted in an unexpected response: {insert_response}")
+            return jsonify({'error': 'DB 저장 중 알 수 없는 오류 발생'}), 500
+
+    except Exception as e:
+        logger.error(f"Exception in /api/upload_user_image for file {original_filename_secure if 'original_filename_secure' in locals() else 'N/A'}: {e}")
+        logger.error(traceback.format_exc())
+        return jsonify({'error': f'서버 내부 오류: {str(e)}'}), 500
 
 if __name__ == '__main__':
     # 서버 실행

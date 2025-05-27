@@ -74,6 +74,11 @@ class CLIPService:
             self.processor = AutoProcessor.from_pretrained(model_name) # CLIPProcessor -> AutoProcessor
             self.model.eval()  # 평가 모드로 설정
             logger.info("CLIP model and processor loaded successfully.")
+            
+            # Supabase 클라이언트를 인스턴스 변수로 할당
+            self.supabase = supabase
+            self.storage_client = storage_client
+
             # Storage 버킷 존재 확인 또는 생성 (선택적)
             self._ensure_storage_bucket_exists()
             self.sido_map = load_sido_map() # 시/도 매핑 정보 로드
@@ -89,14 +94,14 @@ class CLIPService:
         """Supabase Storage 버킷이 존재하는지 확인하고 없으면 생성 시도"""
         try:
             # supabase-py v2 방식: list_buckets() 사용
-            buckets = storage_client.storage.list_buckets()
+            buckets = self.storage_client.storage.list_buckets()
             bucket_exists = any(bucket.name == STORAGE_BUCKET_NAME for bucket in buckets)
 
             if not bucket_exists:
                 logger.warning(f"Storage bucket '{STORAGE_BUCKET_NAME}' not found. Attempting to create.")
                 # 버킷 생성 (public 인자 제거 - 대시보드에서 설정 가정)
                 # storage_client.storage.create_bucket(id=STORAGE_BUCKET_NAME, public=True)
-                storage_client.storage.create_bucket(id=STORAGE_BUCKET_NAME)
+                self.storage_client.storage.create_bucket(id=STORAGE_BUCKET_NAME)
                 logger.info(f"Storage bucket '{STORAGE_BUCKET_NAME}' created successfully. Ensure it is set to Public in the dashboard.")
             else:
                 logger.info(f"Storage bucket '{STORAGE_BUCKET_NAME}' found.")
@@ -140,14 +145,14 @@ class CLIPService:
 
             # 파일 업로드
             with open(image_path, 'rb') as f:
-                 storage_client.storage.from_(STORAGE_BUCKET_NAME).upload(
+                 self.storage_client.storage.from_(STORAGE_BUCKET_NAME).upload(
                      path=destination_path,
                      file=f,
                      file_options={"content-type": content_type, "upsert": "true"} # 덮어쓰기 허용 유지
                  )
 
             # 공개 URL 생성
-            public_url = storage_client.storage.from_(STORAGE_BUCKET_NAME).get_public_url(destination_path)
+            public_url = self.storage_client.storage.from_(STORAGE_BUCKET_NAME).get_public_url(destination_path)
 
             logger.info(f"Image uploaded successfully: {image_path} -> {public_url}")
             return public_url
@@ -239,7 +244,7 @@ class CLIPService:
         data = {k: v for k, v in data.items() if v is not None}
         
         try:
-            response = supabase.table("pet_embeddings").insert(data).execute()
+            response = self.supabase.table("pet_embeddings").insert(data).execute()
             if hasattr(response, 'data') and response.data:
                 return response.data
             elif hasattr(response, 'error') and response.error:
@@ -261,7 +266,7 @@ class CLIPService:
         try:
             # 로컬 DB 검색 (pet_embeddings 테이블, match_pets RPC 함수)
             # logger.info(f"Searching similar pets with threshold: {match_threshold}, count: {match_count}, embedding shape: {query_embedding.shape}")
-            response = supabase.rpc(
+            response = self.supabase.rpc(
                 "match_pets", 
                 {
                     "query_embedding": query_embedding.tolist(),
@@ -343,7 +348,7 @@ class CLIPService:
             # 호출 직전 params 전체를 로깅하도록 수정
             logger.info(f"Calling Supabase RPC function '{rpc_function_name}' with params: {json.dumps(params, cls=NumpyArrayEncoder)}")
 
-            response = supabase.rpc(rpc_function_name, params).execute()
+            response = self.supabase.rpc(rpc_function_name, params).execute()
 
             if hasattr(response, 'data') and response.data:
                 logger.info(f"Supabase RPC '{rpc_function_name}' call successful. Found {len(response.data)} animals from public API data.")
@@ -375,7 +380,7 @@ class CLIPService:
     def get_embedding_details_by_id(self, result_id: int) -> Optional[Dict]:
         """ID를 사용하여 Supabase에서 특정 임베딩의 상세 정보 조회 (image_url 포함)"""
         try:
-            response = supabase.table("pet_embeddings") \
+            response = self.supabase.table("pet_embeddings") \
                 .select("id, image_url, breed, color, features, source, age_group, animal_type, original_path") \
                 .eq("id", result_id) \
                 .limit(1) \
