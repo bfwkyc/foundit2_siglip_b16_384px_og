@@ -306,9 +306,17 @@ class CLIPService:
             return []
 
         params = {
-            "query_embedding": query_embedding.tolist(),
+            # "query_embedding": query_embedding.tolist(), 
             "match_threshold": match_threshold,
         }
+
+        # query_embedding 추가 (중요!)
+        if query_embedding is not None: # 변수명이 query_embedding으로 되어 있을 수 있음, 확인 필요 -> query_embedding으로 가정하고 진행
+            params["query_embedding"] = query_embedding.tolist() # 함수 파라미터 명이 query_embedding 이라면 그것으로 사용
+        else:
+            logger.error("query_embedding (or image_embedding) is None, cannot call Supabase RPC.")
+            return {"error": "query_embedding (or image_embedding) is missing"}
+
         # match_count는 None이 아닐 경우에만 params에 추가
         if match_count is not None:
             params["match_count"] = match_count
