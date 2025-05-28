@@ -418,18 +418,6 @@ function App() {
 
     return (
     <>
-      <header className="App-header">
-        <h1>CLIP 이미지-텍스트 매칭 시스템</h1>
-        {serverStatus && (
-          <div className="server-status">
-            <span className={`status-badge ${serverStatus.status === 'healthy' ? 'online' : 'offline'}`}>
-              {serverStatus.status === 'healthy' ? '✓' : '✗'} CLIP 모델 로드됨
-            </span>
-            <span className="model-info">({selectedModel || '로드 중...'})</span>
-            <span className="device-info">실행 모드: {serverStatus.device}</span>
-          </div>
-        )}
-      </header>
       <main className="App-main">
         <div className="search-container">
           <div className="search-inputs">
