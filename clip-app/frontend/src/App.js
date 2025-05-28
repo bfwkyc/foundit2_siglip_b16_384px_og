@@ -454,41 +454,6 @@ function App() {
             
             <div className="input-column options-actions-column">
               <h2>검색 옵션</h2>
-              <div className="search-options-group">
-                <h3>로컬 DB 검색 (텍스트 함께 검색)</h3>
-                <div className="model-selector">
-                  <div className="radio-options">
-                    {models.map(model => (
-                      <label key={model} className="radio-label">
-                        <input
-                          type="radio"
-                          name="model"
-                          value={model}
-                          checked={selectedModel === model}
-                          onChange={() => setSelectedModel(model)}
-                          disabled={isLoading || isPublicSearchLoading}
-                        />
-                        <span className="radio-text">
-                          {model} {model === 'VIT-Large' ? '(고정확도)' : '(고성능)'}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <TextInput
-                  value={textInput}
-                  onChange={setTextInput}
-                  disabled={isLoading || isPublicSearchLoading}
-                />
-                <button
-                  className="search-button local-search-button"
-                  onClick={handleSearch}
-                  disabled={isLoading || isPublicSearchLoading || (!selectedImage && !textInput)}
-                >
-                  {isLoading ? '로컬 검색 중...' : '로컬 DB에서 검색'}
-                </button>
-              </div>
-
               <div className="search-options-group public-search-options">
                 <h3>공공 DB 유기동물 검색 (이미지 전용)</h3>
                 <div className="public-api-params">
