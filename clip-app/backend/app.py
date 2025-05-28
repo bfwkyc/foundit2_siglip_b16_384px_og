@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 # Flask 앱 초기화
 app = Flask(__name__)
-CORS(app)  # CORS 활성화
+CORS(app, origins="http://localhost:*")
 
 # 설정
 UPLOAD_FOLDER = os.path.join(tempfile.gettempdir(), 'clip_uploads')
