@@ -7,6 +7,8 @@ import TextInput from './components/TextInput';
 import ResultView from './components/ResultView';
 import PublicApiResultDetails from './components/PublicApiResultDetails'; // 상세 정보 컴포넌트 추가
 import Pagination from './components/Pagination'; // Pagination 컴포넌트 import 추가
+import Header from './components/Header'; // Header 컴포넌트 import 추가
+import MenuBar from './components/MenuBar'; // MenuBar 컴포넌트 import 추가
 import { checkHealth, getModels, searchWithImageAndText, searchPublicAnimals, uploadUserImage } from './api'; // uploadUserImage 추가
 import rawSidoDataFromFile from './data/sidoCodes.json'; // 시/도 데이터 임포트
 
@@ -576,7 +578,9 @@ function App() {
   };
 
   return (
-    <div className="App">
+    <div className={`app-container ${isDarkMode ? 'dark-mode' : ''}`}>
+      <Header />
+      <MenuBar />
       <Routes>
         <Route path="/" element={<MainPage />} />
         <Route 
