@@ -122,14 +122,12 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
               <tr><td>중성화 여부:</td><td>{getNeuterDisplay(itemData.neuteryn)}</td></tr>
               <tr><td>체중:</td><td>{itemData.weight}</td></tr>
               <tr><td>특징:</td><td>{itemData.specialmark}</td></tr>
-              <tr><td>공고번호:</td><td>{itemData.noticeno}</td></tr>
               <tr><td>공고 시작일:</td><td>{itemData.noticesdt}</td></tr>
               <tr><td>공고 종료일:</td><td>{itemData.noticeedt}</td></tr>
               <tr><td>상태:</td><td>{itemData.processstate}</td></tr>
               <tr><td>보호소 이름:</td><td>{itemData.carenm}</td></tr>
               <tr><td>보호소 전화번호:</td><td>{itemData.caretel}</td></tr>
               <tr><td>보호소 주소:</td><td>{itemData.careaddr}</td></tr>
-              <tr><td>관할기관:</td><td>{itemData.orgnm}</td></tr>
             </tbody>
           </table>
         </div>
