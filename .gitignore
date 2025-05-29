@@ -18,6 +18,8 @@
 .env.test.local # 테스트 환경 변수 파일 무시
 .env.production.local # 프로덕션 환경 변수 파일 무시
 
+clip-app/frontend/.env # 프론트엔드 환경 변수 파일 무시
+
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -25,7 +27,7 @@ yarn-error.log*
 # Python backend  # Python 백엔드 가상 환경 폴더
 clip-app/backend/venv/
 clip-app/backend/.venv/
-clip-app/backend/.env # 백엔드 환경 변수 파일 무시
+clip-app/backend/.env
 clip-app/backend/__pycache__/
 clip-app/backend/*.pyc
 clip-app/dogenv/
