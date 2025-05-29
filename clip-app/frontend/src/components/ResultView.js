@@ -157,10 +157,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
                 {neuteryn && <p><strong>중성화:</strong> {getNeuterDisplay(neuteryn)}</p>}
                 {weight && <p><strong>체중:</strong> {weight}</p>}
                 {specialmark && <p><strong>특징:</strong> {specialmark}</p>}
-                {processstate && <p><strong>상태:</strong> {processstate}</p>}
-                {noticeno && <p><strong>공고번호:</strong> {noticeno}</p>}
                 {/* 추가 정보 */}
-                {orgnm && <p><strong>관할기관:</strong> {orgnm}</p>}
                 {carenm && <p><strong>보호소명:</strong> {carenm}</p>}
                 {careaddr && <p><strong>보호장소:</strong> {careaddr}</p>}
               </>
