@@ -31,6 +31,7 @@ const AnimalRegistrationCard = ({
   // handleSave, handleResetAll,
   isExpanded, // App.js에서 전달받은 확장 상태
   toggleExpand, // App.js에서 전달받은 확장 상태 토글 함수
+  handleResetImage, // 부모로부터 이미지 초기화 함수를 prop으로 받습니다.
 }) => {
   // isExpanded 상태를 더 이상 내부에서 관리하지 않습니다.
   // const [isExpanded, setIsExpanded] = useState(true);
@@ -83,6 +84,32 @@ const AnimalRegistrationCard = ({
   const [selectedColors, setSelectedColors] = useState([]); // 다중 선택 유지 (Chip은 여러 개 선택 가능)
   const [selectedNeuter, setSelectedNeuter] = useState(''); // 단일 선택
   const [selectedMissingDate, setSelectedMissingDate] = useState(new Date()); // 초기값으로 오늘 날짜 설정
+
+  // 전체 초기화 핸들러
+  const handleResetAll = () => {
+    // 텍스트 입력 필드 초기화
+    setAnimalName('');
+    setKind('');
+    setSpecialMark('');
+    setMissingLocation('');
+    setMissingDetails('');
+
+    // MUI Chip 선택 필드 초기화
+    setSelectedUpkind(''); // 단일 선택 초기화
+    setSelectedSex('');    // 단일 선택 초기화
+    setSelectedColors([]); // 다중 선택 초기화
+    setSelectedNeuter(''); // 단일 선택 초기화
+
+    // MUI DatePicker 초기화
+    setSelectedMissingDate(new Date()); // 또는 null
+
+    // 이미지 상태 초기화 (부모로부터 받은 prop 함수 호출)
+    if (handleResetImage) {
+      handleResetImage();
+    }
+
+    console.log("모든 입력 필드 및 이미지 상태 초기화 완료"); // 디버깅 로그
+  };
 
   // MUI Chip 클릭 핸들러 (단일 선택용)
   const handleChipClick = (setter, value) => {
@@ -273,7 +300,7 @@ const AnimalRegistrationCard = ({
 
           <div className="form-actions">
             <button type="button" /* onClick={handleSave} */ className="save-button">저장</button>
-            <button type="button" /* onClick={handleResetAll} */ className="reset-all-button">전체 초기화</button>
+            <button type="button" onClick={handleResetAll} className="reset-all-button">전체 초기화</button>
           </div>
         </div>
       )}
