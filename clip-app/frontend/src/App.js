@@ -295,6 +295,8 @@ function App() {
   // 검색 초기화
   const handleReset = () => {
     setSelectedImage(null);
+    setImagePreviewForUpload(null); // 이미지 미리보기 상태 초기화
+    setUploadedImageInfo(null); // 업로드된 이미지 정보 초기화
     setTextInput('');
     setIsLoading(false);
     setSearchResults(null);
@@ -404,6 +406,7 @@ function App() {
               // 확장 상태와 토글 함수 전달
               isExpanded={isRegistrationCardExpanded}
               toggleExpand={toggleRegistrationCard}
+              handleResetImage={handleReset}
             />
           </section>
 
