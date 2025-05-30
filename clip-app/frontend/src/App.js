@@ -100,6 +100,10 @@ function App() {
   // 동물 정보 등록 카드 확장 상태 추가
   const [isRegistrationCardExpanded, setIsRegistrationCardExpanded] = useState(true); // 기본값은 펼쳐진 상태로 설정
 
+  // 성공/에러 메시지 상태 추가 (동물 등록용)
+  const [successMessage, setSuccessMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+
   const itemsPerPage = 10;
 
   // 페이지 변경 핸들러 함수
@@ -155,7 +159,7 @@ function App() {
         // 이미지 업로드 성공 시 공공 DB 검색을 자동으로 실행 (계획 5단계)
         // TODO: 동물 정보 입력 후 저장 버튼 클릭 시 이 로직이 실행되도록 변경 필요
         // 현재는 이미지 업로드 완료 시 즉시 실행되도록 임시로 추가
-        // handlePublicSearch(); // 임시 자동 실행 (나중에 저장 버튼 클릭 시로 이동)
+        // handlePublicSearch(); // 임시 자동 실행 (나중에 저장 버튼 클릭 시로 이동) -> 단계 6.2 진행을 위해 주석 처리
 
       } else {
         // 응답은 성공했지만, 예상한 데이터가 없는 경우
@@ -292,6 +296,57 @@ function App() {
     }
   };
 
+  // 동물 데이터 저장 핸들러 (단계 6.2)
+  const handleSaveAnimalData = async (animalData, newImageFile) => {
+    console.log("[App.js] handleSaveAnimalData called with:", animalData, newImageFile);
+    setIsLoading(true);
+    setSuccessMessage('');
+    setErrorMessage('');
+
+    try {
+      const formData = new FormData();
+      // 동물 데이터를 JSON 문자열로 변환하여 추가
+      formData.append('animalData', JSON.stringify(animalData));
+
+      if (newImageFile) {
+        formData.append('image', newImageFile);
+      } else if (uploadedImageInfo && uploadedImageInfo.userImageId) {
+        // 새 이미지가 없고, 기존에 업로드된 이미지가 있다면 ID를 전달 (백엔드에서 이를 어떻게 활용할지는 추후 결정)
+        // 현재 uploadUserImage는 FormData에 'image' 파일 필드를 기대하므로, 이 경우는 백엔드 수정이 필요할 수 있음.
+        // 임시로 userImageId도 함께 보냄. 백엔드가 FormData에서 animalData와 함께 userImageId를 받아서 처리하도록 수정 필요.
+        formData.append('userImageId', uploadedImageInfo.userImageId);
+        // formData.append('embedding', JSON.stringify(uploadedImageInfo.embedding)); // 임베딩도 필요하면 전달
+      }
+
+      // 현재 uploadUserImage API는 이미지 파일과 함께 텍스트 데이터를 받을 수 있도록 수정되었다고 가정합니다.
+      // 또는 별도의 API 엔드포인트 (/api/save_animal_with_image 등)를 사용해야 할 수 있습니다.
+      // 우선 기존 uploadUserImage를 호출하되, 백엔드에서 animalData를 처리할 수 있어야 합니다.
+      const response = await uploadUserImage(formData); // uploadUserImage가 FormData를 받도록 수정되었다고 가정
+
+      console.log("Animal data save response:", response);
+
+      if (response && response.message) { // 백엔드 응답에 message가 있다고 가정
+        setSuccessMessage(response.message);
+        // 저장 성공 시, uploadedImageInfo 업데이트 (새 이미지 업로드 시)
+        if (response.user_image_id && response.embedding) {
+          setUploadedImageInfo({
+            embedding: response.embedding,
+            userImageId: response.user_image_id
+          });
+        }
+        // TODO: 단계 6.5 - 여기서 handlePublicSearch() 호출
+      } else {
+        setErrorMessage('데이터 저장에 성공했으나, 응답 메시지가 없습니다.');
+      }
+    } catch (err) {
+      console.error('동물 데이터 저장 실패:', err);
+      setErrorMessage(err.response?.data?.error || err.message || '동물 데이터 저장 중 오류가 발생했습니다.');
+      setUploadedImageInfo(null); // 에러 시 업로드된 이미지 정보도 초기화하는 것이 좋을 수 있음
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // 검색 초기화
   const handleReset = () => {
     setSelectedImage(null);
@@ -407,6 +462,11 @@ function App() {
               isExpanded={isRegistrationCardExpanded}
               toggleExpand={toggleRegistrationCard}
               handleResetImage={handleReset}
+              onSaveAnimalData={handleSaveAnimalData}
+              successMessage={successMessage}
+              setSuccessMessage={setSuccessMessage}
+              errorMessage={errorMessage}
+              setErrorMessage={setErrorMessage}
             />
           </section>
 

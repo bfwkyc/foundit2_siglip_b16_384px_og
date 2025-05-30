@@ -151,13 +151,34 @@ export const searchPublicAnimals = async (embedding, sido, threshold) => {
 };
 
 // 사용자 이미지 업로드 및 임베딩/ID 반환
-export const uploadUserImage = async (imageFile) => {
-  console.log("uploadUserImage 호출", { imageFile });
-  const formData = new FormData();
-  formData.append('image', imageFile);
+export const uploadUserImage = async (imageFileOrFormData) => {
+  console.log("uploadUserImage 호출", { imageFileOrFormData });
+  let formDataToSend;
+
+  if (imageFileOrFormData instanceof FormData) {
+    // 인자가 이미 FormData 객체인 경우 (App.js의 handleSaveAnimalData에서 호출 시)
+    formDataToSend = imageFileOrFormData;
+    // FormData 내용을 확인하기 위한 로그 (주의: 실제 파일 내용은 로깅되지 않음)
+    console.log("Received FormData directly:");
+    for (let [key, value] of formDataToSend.entries()) {
+      if (value instanceof File) {
+        console.log(key, value.name, value.size, value.type);
+      } else {
+        console.log(key, value);
+      }
+    }
+  } else if (imageFileOrFormData instanceof File) {
+    // 인자가 파일 객체인 경우 (기존 ImageUpload 컴포넌트나 handleImageSelectedForUpload에서 직접 호출 시)
+    formDataToSend = new FormData();
+    formDataToSend.append('image', imageFileOrFormData);
+    console.log("Created new FormData from File object.");
+  } else {
+    console.error("uploadUserImage: 유효하지 않은 인자입니다. File 또는 FormData 객체가 필요합니다.", imageFileOrFormData);
+    throw new Error("이미지 업로드를 위한 파일 또는 FormData가 유효하지 않습니다.");
+  }
 
   try {
-    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/upload_user_image`, formData, {
+    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/upload_user_image`, formDataToSend, {
       headers: {
         'Content-Type': 'multipart/form-data',
         'ngrok-skip-browser-warning': 'true'

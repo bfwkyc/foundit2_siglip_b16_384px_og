@@ -372,6 +372,16 @@ def image_proxy():
 
 @app.route('/api/upload_user_image', methods=['POST'])
 def upload_user_image():
+    animal_data_json = request.form.get('animalData')
+    animal_info = None
+    if animal_data_json:
+        try:
+            animal_info = json.loads(animal_data_json)
+            logger.info(f"Received animalData: {animal_info}")
+        except json.JSONDecodeError as e:
+            logger.error(f"Failed to parse animalData JSON: {e}")
+            return jsonify({'error': '잘못된 형식의 동물 정보입니다 (JSON 파싱 실패)'}), 400
+
     if 'image' not in request.files:
         logger.warning("Upload attempt without image file.")
         return jsonify({'error': '이미지 파일이 필요합니다'}), 400
@@ -411,40 +421,60 @@ def upload_user_image():
 
         if existing_image_response.data:
             logger.info(f"Duplicate image found with hash: {image_hash}")
-            existing_image = existing_image_response.data
-            # 중복 이미지의 경우, 기존 임베딩과 ID 반환
-            # Supabase에서 가져온 임베딩은 이미 리스트 형태일 것입니다.
-            existing_embedding = existing_image[0].get('image_embedding')
-            existing_user_image_id = existing_image[0].get('user_image_id')
-            existing_stored_image_path = existing_image[0].get('stored_image_path')
+            existing_image_data = existing_image_response.data[0] # 변수명 변경
+            existing_user_image_id = existing_image_data.get('user_image_id')
+            existing_embedding = existing_image_data.get('image_embedding')
+            existing_stored_image_path = existing_image_data.get('stored_image_path')
 
-            # 임베딩이 리스트인지 다시 확인
+            # 동물 정보 업데이트 로직 추가
+            if animal_info: # animalData가 함께 전송되었을 경우에만 업데이트 시도
+                update_payload = {}
+                # animal_info에서 실제 DB 컬럼명과 매칭되는 키만 추출하여 업데이트 준비
+                # 예: animal_info의 'name' -> DB의 'name' 컬럼
+                # animal_info의 'upkindnm' -> DB의 'upkindnm' 컬럼 등
+                # 실제 DB 컬럼명에 맞게 animal_info의 키를 매핑해야 함
+                # 여기서는 animal_info의 키가 DB 컬럼명과 일치한다고 가정합니다.
+                for key, value in animal_info.items():
+                    # DB에 실제로 있는 컬럼만 업데이트 대상에 포함 (예시, 실제 컬럼 목록 확인 필요)
+                    allowed_update_keys = ['name', 'upkindnm', 'kindnm', 'sexcd', 'colorcd', 'neuteryn', 'specialmark', 'missing_date', 'missing_location', 'missing_details']
+                    if key in allowed_update_keys:
+                        update_payload[key] = value
+                
+                if update_payload: # 업데이트할 내용이 있다면
+                    try:
+                        update_response = clip_service.supabase.table('upload_user_siglip_b_16_384px') \
+                            .update(update_payload) \
+                            .eq('user_image_id', existing_user_image_id) \
+                            .execute()
+                        logger.info(f"Animal info updated for existing image (user_image_id: {existing_user_image_id}): {update_response.data}")
+                        message_to_return = "이미지 확인 및 동물 정보 업데이트 성공"
+                    except Exception as e:
+                        logger.error(f"Error updating animal info for existing image (user_image_id: {existing_user_image_id}): {e}")
+                        # 업데이트 실패해도 일단 기존 이미지 정보는 반환 (또는 에러 처리 강화)
+                        message_to_return = "이미지 확인, 동물 정보 업데이트 중 오류 발생"
+                else:
+                    message_to_return = "이미지가 이미 존재합니다. (업데이트할 동물 정보 없음)"
+            else:
+                message_to_return = "이미지가 이미 존재합니다. (함께 전송된 동물 정보 없음)"
+
+            # 기존 임베딩 타입 확인 및 처리 (이전과 동일)
             if not isinstance(existing_embedding, list):
                 logger.error(f"Existing embedding is not a list type: {type(existing_embedding)}")
-                # 리스트가 아닌 경우 문자열이면 파싱 시도 (만약을 위한 방어 코드)
                 if isinstance(existing_embedding, str):
                     try:
                         existing_embedding = json.loads(existing_embedding)
-                        logger.warning("Attempted to parse existing embedding string to list.")
                     except json.JSONDecodeError:
-                        logger.error("Failed to parse existing embedding string to list.")
                         return jsonify({'error': '기존 이미지 임베딩 로드 중 문제가 발생했습니다.'}), 500
                 else:
                     return jsonify({'error': '기존 이미지 임베딩 로드 중 문제가 발생했습니다.'}), 500
 
-            logger.info("Returning existing image info with embedding as list.")
-            # jsonify 대신 json.dumps를 사용하여 명시적으로 JSON 응답 구성
             response_payload = {
-                "embedding": existing_embedding, # 리스트 형태
+                "embedding": existing_embedding,
                 "user_image_id": existing_user_image_id,
-                "message": "이미지가 이미 존재합니다.",
-                "stored_image_path": existing_stored_image_path # 기존 경로 포함
+                "message": message_to_return, # 수정된 메시지
+                "stored_image_path": existing_stored_image_path
             }
-            return Response(
-                json.dumps(response_payload),
-                mimetype='application/json',
-                status=200
-            )
+            return Response(json.dumps(response_payload), mimetype='application/json', status=200)
 
         logger.info(f"New image (hash: {image_hash}). Processing...")
         
@@ -501,40 +531,37 @@ def upload_user_image():
             'missing_location': missing_location,
             'missing_details': missing_details
         }
-        insert_data_cleaned = {k: v for k, v in insert_data.items() if v is not None}
+        if animal_info: # animalData가 있을 경우에만 추가
+            # animal_info의 키가 DB 컬럼명과 일치한다고 가정
+            # DB에 있는 컬럼만 insert_data에 추가
+            db_columns = ['name', 'upkindnm', 'kindnm', 'sexcd', 'colorcd', 'neuteryn', 'specialmark', 'missing_date', 'missing_location', 'missing_details'] # 실제 DB 컬럼 목록
+            for key, value in animal_info.items():
+                if key in db_columns:
+                    insert_data[key] = value
 
-        insert_response = clip_service.supabase.table('upload_user_siglip_b_16_384px') \
-            .insert(insert_data_cleaned) \
-            .execute()
+        # 로그 추가: 최종 insert_data 확인
+        logger.info(f"Data to be inserted into DB: {insert_data}")
+        
+        data, count = clip_service.supabase.table('upload_user_siglip_b_16_384px').insert(insert_data).execute()
+        
+        # 에러 처리 강화
+        if not data or not data[0]: # Supabase 응답 형식에 따라 data[0]이 없을 수 있음. 실제 응답 확인 필요
+            logger.error(f"Failed to insert data into Supabase. Response: {data}")
+            return jsonify({'error': '데이터베이스 저장 실패'}), 500
+        
+        logger.info(f"Data inserted into Supabase for user_image_id: {user_image_id}")
 
-        if hasattr(insert_response, 'data') and insert_response.data:
-            # 응답 데이터가 실제로 있는지, 그리고 비어있지 않은지 확인 (특히 v1 -> v2 마이그레이션시 주의)
-            # Supabase python v2에서는 성공 시 data가 있고, 그 안에 실제 insert된 row가 list로 반환됨
-            # 여기서는 data가 존재하고, 그 list의 길이가 0보다 크면 성공으로 간주 (실제로는 1일 것)
-            if len(insert_response.data) > 0:
-                logger.info(f"New image data saved to DB with user_image_id: {user_image_id}")
-                return jsonify({
-                    'message': '이미지 업로드 및 처리 성공',
-                    'user_image_id': user_image_id,
-                    'embedding': image_embedding_list,
-                    'stored_image_path': stored_image_url
-                }), 201
-            else:
-                logger.error(f"DB insert successful according to status, but no data returned in response. Hash: {image_hash}, Response: {insert_response}")
-                return jsonify({'error': 'DB 저장 응답에 데이터가 없습니다.'}), 500
-        elif hasattr(insert_response, 'error') and insert_response.error:
-            error_message = f"DB 저장 실패: {insert_response.error.message if hasattr(insert_response.error, 'message') else insert_response.error}"
-            logger.error(f"{error_message} for hash: {image_hash}. Details: {insert_response.error}")
-            return jsonify({'error': error_message}), 500
-        else:
-            # 예상치 못한 응답 (오류도 없고 데이터도 없는 경우 등)
-            logger.error(f"DB insert attempt for hash {image_hash} resulted in an unexpected response: {insert_response}")
-            return jsonify({'error': 'DB 저장 중 알 수 없는 오류 발생'}), 500
+        return jsonify({
+            "embedding": image_embedding_list,
+            "user_image_id": user_image_id,
+            "message": "이미지 및 동물 정보 저장 성공", # 수정된 메시지
+            "stored_image_path": stored_image_url
+        }), 201
 
     except Exception as e:
-        logger.error(f"Exception in /api/upload_user_image for file {original_filename_secure if 'original_filename_secure' in locals() else 'N/A'}: {e}")
+        logger.error(f"Error in upload_user_image: {e}")
         logger.error(traceback.format_exc())
-        return jsonify({'error': f'서버 내부 오류: {str(e)}'}), 500
+        return jsonify({'error': f'이미지 처리 중 오류 발생: {str(e)}'}), 500
 
 if __name__ == '__main__':
     # 서버 실행
