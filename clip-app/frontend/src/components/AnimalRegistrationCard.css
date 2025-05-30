@@ -1,0 +1,134 @@
+.animal-registration-card {
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  background-color: var(--card-bg-color);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.animal-registration-card.expanded {
+  /* 확장 시 스타일 변경 (필요하다면) */
+}
+
+.card-header {
+  padding: 15px;
+  background-color: var(--card-header-bg-color);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+
+.card-header h3 {
+  margin: 0;
+  font-size: 1.2em;
+  color: var(--text-color-strong);
+}
+
+.expand-button {
+  background: none;
+  border: 1px solid var(--button-border-color);
+  color: var(--button-text-color);
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9em;
+}
+
+.expand-button:hover {
+  background-color: var(--button-hover-bg-color);
+}
+
+.image-upload-section-in-card {
+  padding: 15px;
+}
+
+/* ImageUpload 컴포넌트 자체의 스타일은 ImageUpload.css에서 관리 */
+/* 여기서는 카드 내에서의 배치나 추가적인 스타일만 정의 */
+.image-upload-section-in-card .image-upload-container {
+  margin-bottom: 0; /* 카드 내에서는 하단 마진 제거 가능 */
+}
+
+.animal-info-form {
+  padding: 15px;
+  border-top: 1px solid var(--border-color); /* 이미지 업로드 섹션과 구분선 */
+}
+
+.animal-info-form p {
+  color: var(--text-color-light);
+  margin-bottom: 10px;
+}
+
+.form-actions {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.save-button, .reset-all-button {
+  padding: 10px 15px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.save-button {
+  background-color: var(--primary-color);
+  color: white;
+  border: none;
+}
+
+.save-button:hover {
+  background-color: var(--primary-color-dark);
+}
+
+.reset-all-button {
+  background-color: var(--secondary-button-bg-color);
+  color: var(--secondary-button-text-color);
+  border: 1px solid var(--secondary-button-border-color);
+}
+
+.reset-all-button:hover {
+  background-color: var(--secondary-button-hover-bg-color);
+}
+
+/* 다크 모드 변수는 App.css 또는 DarkMode.css에 정의되어 있다고 가정 */
+/* 예시: DarkMode.css 또는 App.css에 아래와 같이 정의 필요
+:root {
+  --card-bg-color: #fff;
+  --card-header-bg-color: #f7f7f7;
+  --border-color: #eee;
+  --text-color-strong: #333;
+  --text-color-light: #666;
+  --button-border-color: #ccc;
+  --button-text-color: #333;
+  --button-hover-bg-color: #f0f0f0;
+  --primary-color: #007bff;
+  --primary-color-dark: #0056b3;
+  --secondary-button-bg-color: #6c757d;
+  --secondary-button-text-color: white;
+  --secondary-button-border-color: #6c757d;
+  --secondary-button-hover-bg-color: #5a6268;
+}
+
+body.dark-mode {
+  --card-bg-color: #2c2c2c; 
+  --card-header-bg-color: #383838;
+  --border-color: #444;
+  --text-color-strong: #f1f1f1;
+  --text-color-light: #aaa;
+  --button-border-color: #555;
+  --button-text-color: #f1f1f1;
+  --button-hover-bg-color: #444;
+  --primary-color: #007bff; 
+  --primary-color-dark: #0056b3;
+  --secondary-button-bg-color: #5a6268;
+  --secondary-button-text-color: #f1f1f1;
+  --secondary-button-border-color: #5a6268;
+  --secondary-button-hover-bg-color: #4a5056;
+}
+*/ 
