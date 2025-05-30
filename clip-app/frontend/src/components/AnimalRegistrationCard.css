@@ -57,6 +57,22 @@
   border-top: 1px solid var(--border-color); /* 이미지 업로드 섹션과 구분선 */
 }
 
+.form-field {
+  margin-bottom: 15px; /* 필드 간 여백 */
+}
+
+.form-field-chip-select {
+  margin-bottom: 15px; /* Chip 컴포넌트 섹션 아래 여백 */
+}
+
+.form-field-chip-select .form-label {
+  margin-bottom: 15px; /* 라벨과 Chip 사이 여백 */
+}
+
+.form-field .form-label {
+  margin-bottom: 8px; /* 라벨과 입력 필드 사이 여백 */
+}
+
 .animal-info-form p {
   color: var(--text-color-light);
   margin-bottom: 10px;
