@@ -327,23 +327,30 @@ function App() {
 
       if (response && response.message) { // 백엔드 응답에 message가 있다고 가정
         setSuccessMessage(response.message);
+        setErrorMessage('');
         // 저장 성공 시, uploadedImageInfo 업데이트 (새 이미지 업로드 시)
         if (response.user_image_id && response.embedding) {
           setUploadedImageInfo({
             embedding: response.embedding,
-            userImageId: response.user_image_id
+            userImageId: response.user_image_id,
+            storedImagePath: response.stored_image_path // 저장된 이미지 경로도 함께 저장
           });
         }
         // TODO: 단계 6.5 - 여기서 handlePublicSearch() 호출
       } else {
-        setErrorMessage('데이터 저장에 성공했으나, 응답 메시지가 없습니다.');
+        // 응답은 성공했으나 message 필드가 없거나 예상과 다른 경우
+        console.warn('동물 데이터 저장 응답에 message 필드가 없거나 유효하지 않습니다:', response);
+        setErrorMessage('데이터 저장에 성공했으나, 응답 메시지를 받을 수 없습니다.');
+        setSuccessMessage(''); // 에러 시 successMessage 초기화
       }
     } catch (err) {
       console.error('동물 데이터 저장 실패:', err);
-      setErrorMessage(err.response?.data?.error || err.message || '동물 데이터 저장 중 오류가 발생했습니다.');
+      const errMessage = err.response?.data?.error || err.message || '동물 데이터 저장 중 오류가 발생했습니다.';
+      setErrorMessage(errMessage);
+      setSuccessMessage(''); // 에러 시 successMessage 초기화
       setUploadedImageInfo(null); // 에러 시 업로드된 이미지 정보도 초기화하는 것이 좋을 수 있음
     } finally {
-      setIsLoading(false);
+      setIsLoading(false); // 로딩 상태 해제
     }
   };
 
