@@ -404,7 +404,7 @@ def upload_user_image():
         image_hash = hashlib.sha256(image_bytes).hexdigest()
         logger.info(f"Image hash calculated: {image_hash} for filename: {original_filename_secure}")
 
-        existing_image_response = clip_service.supabase.table('api_animal_data_siglip_b_16_384px_user') \
+        existing_image_response = clip_service.supabase.table('upload_user_siglip_b_16_384px') \
             .select('user_image_id, image_embedding, stored_image_path') \
             .eq('image_hash', image_hash) \
             .execute()
@@ -503,7 +503,7 @@ def upload_user_image():
         }
         insert_data_cleaned = {k: v for k, v in insert_data.items() if v is not None}
 
-        insert_response = clip_service.supabase.table('api_animal_data_siglip_b_16_384px_user') \
+        insert_response = clip_service.supabase.table('upload_user_siglip_b_16_384px') \
             .insert(insert_data_cleaned) \
             .execute()
 
