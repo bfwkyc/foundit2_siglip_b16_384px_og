@@ -32,6 +32,7 @@ const AnimalRegistrationCard = ({
   isExpanded, // App.js에서 전달받은 확장 상태
   toggleExpand, // App.js에서 전달받은 확장 상태 토글 함수
   handleResetImage, // 부모로부터 이미지 초기화 함수를 prop으로 받습니다.
+  onSaveAnimalData, // 부모로부터 받을 저장 데이터 처리 함수
 }) => {
   // isExpanded 상태를 더 이상 내부에서 관리하지 않습니다.
   // const [isExpanded, setIsExpanded] = useState(true);
@@ -125,6 +126,55 @@ const AnimalRegistrationCard = ({
     );
   };
 
+  // "저장" 버튼 클릭 핸들러 함수
+  const handleSaveAnimal = () => {
+    // 1. 필수 값 유효성 검사 (예: 동물 이름, 이미지)
+    if (!animalName.trim()) {
+      alert('동물 이름을 입력해주세요.');
+      return;
+    }
+    // selectedImage는 App.js에서 관리하는 상태, 사용자가 새로 선택한 파일
+    // uploadedImageInfo는 이미지가 한 번 업로드된 후 백엔드에서 받은 정보
+    if (!selectedImage && !uploadedImageInfo) {
+      alert('동물 사진을 업로드해주세요.');
+      return;
+    }
+
+    // 2. 모든 입력 데이터 수집
+    const animalData = {
+      name: animalName.trim(),
+      upkindnm: selectedUpkind,
+      kindnm: kind.trim(),
+      sexcd: selectedSex,
+      colorcd: selectedColors.join(','), // DB에 배열 저장이 안되면 콤마 구분 문자열로
+      neuteryn: selectedNeuter,
+      specialmark: specialMark.trim(),
+      missing_date: selectedMissingDate ? selectedMissingDate.toISOString().split('T')[0] : null,
+      missing_location: missingLocation.trim(),
+      missing_details: missingDetails.trim(),
+    };
+
+    // 3. 이미지 정보 추가 (콘솔 로깅용)
+    // 실제 API 호출 시에는 selectedImage File 객체 또는 uploadedImageInfo.userImageId 등을 전달하게 됨.
+    const imageDataForLog = {
+      selectedFile: selectedImage ? selectedImage.name : null, // 사용자가 현재 선택한 파일 (아직 업로드 전일 수 있음)
+      uploadedImageId: uploadedImageInfo ? uploadedImageInfo.userImageId : null, // 이미 업로드된 이미지의 ID
+      uploadedImageEmbeddingExists: uploadedImageInfo && !!uploadedImageInfo.embedding, // 업로드된 임베딩 존재 여부
+    };
+
+    console.log("수집된 동물 정보 (AnimalRegistrationCard):", animalData);
+    console.log("이미지 정보 (AnimalRegistrationCard):", imageDataForLog);
+
+    // 4. 부모 컴포넌트로 데이터 전달
+    if (onSaveAnimalData) {
+      // App.js로 전달할 때는 동물 정보와 현재 선택된 이미지 파일(selectedImage)을 함께 전달.
+      // selectedImage가 null이면, 이전에 업로드된 정보(uploadedImageInfo)를 사용해야 함을 App.js에서 판단.
+      onSaveAnimalData(animalData, selectedImage);
+    } else {
+      console.warn("onSaveAnimalData prop이 정의되지 않았습니다.");
+    }
+  };
+
   return (
     <div className={`animal-registration-card ${isExpanded ? 'expanded' : ''}`}>
       <div className="card-header" onClick={toggleExpand}> {/* App.js에서 전달받은 toggleExpand 함수 사용 */}
@@ -156,6 +206,7 @@ const AnimalRegistrationCard = ({
               value={animalName} // 임시 상태 연결
               onChange={(e) => setAnimalName(e.target.value)} // 임시 핸들러
               sx={{ backgroundColor: '#f5f5f5' }}
+              required // HTML5 기본 유효성 검사
             />
           </div>
           <div className="form-field">
@@ -299,7 +350,7 @@ const AnimalRegistrationCard = ({
           */}
 
           <div className="form-actions">
-            <button type="button" /* onClick={handleSave} */ className="save-button">저장</button>
+            <button type="button" onClick={handleSaveAnimal} className="save-button">저장</button>
             <button type="button" onClick={handleResetAll} className="reset-all-button">전체 초기화</button>
           </div>
         </div>
