@@ -4,6 +4,7 @@
   margin-bottom: 20px;
   background-color: var(--card-bg-color);
   box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  margin-top: 10px;
 }
 
 .animal-registration-card.expanded {
@@ -147,4 +148,35 @@ body.dark-mode {
   --secondary-button-border-color: #5a6268;
   --secondary-button-hover-bg-color: #4a5056;
 }
-*/ 
+*/
+
+/* 메시지 영역 스타일 */
+.message-area {
+  padding: 5px 0 5px 0; /* 상단 패딩을 줄이고, 하단도 조정 */
+  text-align: center; /* 메시지 중앙 정렬 */
+  min-height: 20px; /* 메시지가 없을 때도 최소 높이 유지 */
+}
+
+p.success-message, p.error-message, p.loading-message {
+  margin-bottom: 0 !important; /* p 태그의 기본 하단 마진 제거, !important로 우선순위 강화 */
+}
+
+.success-message {
+  color: blue !important; /* 파란색으로 변경, !important로 우선순위 강화 */
+  font-weight: bold;
+}
+
+.error-message {
+  color: red !important; /* 빨간색 유지, !important로 우선순위 강화 */
+  font-weight: bold;
+}
+
+.loading-message {
+  color: #555 !important; /* !important로 우선순위 강화 */
+  font-style: italic;
+}
+
+/* 확장/축소 버튼과 헤더의 간격 조정 */
+.card-header .expand-button {
+  /* 기존의 스타일을 그대로 유지 */
+} 
