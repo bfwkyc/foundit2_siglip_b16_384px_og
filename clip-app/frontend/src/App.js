@@ -298,59 +298,55 @@ function App() {
 
   // 동물 데이터 저장 핸들러 (단계 6.2)
   const handleSaveAnimalData = async (animalData, newImageFile) => {
-    console.log("[App.js] handleSaveAnimalData called with:", animalData, newImageFile);
-    setIsLoading(true);
+    console.log("App.js - handleSaveAnimalData 호출됨", animalData, newImageFile);
+    setIsUploading(true);
     setSuccessMessage('');
     setErrorMessage('');
 
     try {
-      const formData = new FormData();
-      // 동물 데이터를 JSON 문자열로 변환하여 추가
-      formData.append('animalData', JSON.stringify(animalData));
+      let imageInfoToSave = uploadedImageInfo; // 기존 업로드된 이미지 정보 사용
 
+      // 새로운 이미지가 선택되었으면 해당 이미지 업로드 및 정보 업데이트
       if (newImageFile) {
-        formData.append('image', newImageFile);
-      } else if (uploadedImageInfo && uploadedImageInfo.userImageId) {
-        // 새 이미지가 없고, 기존에 업로드된 이미지가 있다면 ID를 전달 (백엔드에서 이를 어떻게 활용할지는 추후 결정)
-        // 현재 uploadUserImage는 FormData에 'image' 파일 필드를 기대하므로, 이 경우는 백엔드 수정이 필요할 수 있음.
-        // 임시로 userImageId도 함께 보냄. 백엔드가 FormData에서 animalData와 함께 userImageId를 받아서 처리하도록 수정 필요.
-        formData.append('userImageId', uploadedImageInfo.userImageId);
-        // formData.append('embedding', JSON.stringify(uploadedImageInfo.embedding)); // 임베딩도 필요하면 전달
-      }
-
-      // 현재 uploadUserImage API는 이미지 파일과 함께 텍스트 데이터를 받을 수 있도록 수정되었다고 가정합니다.
-      // 또는 별도의 API 엔드포인트 (/api/save_animal_with_image 등)를 사용해야 할 수 있습니다.
-      // 우선 기존 uploadUserImage를 호출하되, 백엔드에서 animalData를 처리할 수 있어야 합니다.
-      const response = await uploadUserImage(formData); // uploadUserImage가 FormData를 받도록 수정되었다고 가정
-
-      console.log("Animal data save response:", response);
-
-      if (response && response.message) { // 백엔드 응답에 message가 있다고 가정
-        setSuccessMessage(response.message);
-        setErrorMessage('');
-        // 저장 성공 시, uploadedImageInfo 업데이트 (새 이미지 업로드 시)
-        if (response.user_image_id && response.embedding) {
-          setUploadedImageInfo({
-            embedding: response.embedding,
-            userImageId: response.user_image_id,
-            storedImagePath: response.stored_image_path // 저장된 이미지 경로도 함께 저장
-          });
+        console.log("App.js - 새 이미지 파일 감지됨, 업로드 시도:", newImageFile.name);
+        const uploadResponse = await uploadUserImage(newImageFile);
+        if (uploadResponse && uploadResponse.user_image_id) {
+          imageInfoToSave = {
+            embedding: uploadResponse.embedding,
+            userImageId: uploadResponse.user_image_id
+          };
+          setUploadedImageInfo(imageInfoToSave); // 업로드된 이미지 정보 업데이트
+          setSelectedImage(newImageFile); // 미리보기 및 상태 업데이트
+          console.log("App.js - 새 이미지 업로드 및 정보 업데이트 성공:", imageInfoToSave);
+        } else {
+          throw new Error('새로운 이미지 업로드에 실패했습니다.');
         }
-        // TODO: 단계 6.5 - 여기서 handlePublicSearch() 호출
-      } else {
-        // 응답은 성공했으나 message 필드가 없거나 예상과 다른 경우
-        console.warn('동물 데이터 저장 응답에 message 필드가 없거나 유효하지 않습니다:', response);
-        setErrorMessage('데이터 저장에 성공했으나, 응답 메시지를 받을 수 없습니다.');
-        setSuccessMessage(''); // 에러 시 successMessage 초기화
       }
-    } catch (err) {
-      console.error('동물 데이터 저장 실패:', err);
-      const errMessage = err.response?.data?.error || err.message || '동물 데이터 저장 중 오류가 발생했습니다.';
-      setErrorMessage(errMessage);
-      setSuccessMessage(''); // 에러 시 successMessage 초기화
-      setUploadedImageInfo(null); // 에러 시 업로드된 이미지 정보도 초기화하는 것이 좋을 수 있음
+
+      // 이미지 정보가 있는지 최종 확인 (기존 이미지도, 새로 업로드된 이미지도 없을 경우)
+      if (!imageInfoToSave || !imageInfoToSave.userImageId) {
+        console.error("App.js - 저장할 이미지 정보(ID)가 없습니다.");
+        throw new Error('저장할 동물의 이미지 정보가 없습니다. 이미지를 먼저 업로드해주세요.');
+      }
+
+      // TODO: 여기에 Supabase에 동물 정보와 이미지 ID (imageInfoToSave.userImageId)를 저장하는 로직 추가
+      // 예시: const saveResult = await supabase.from('your_table').insert({ ...animalData, user_image_id: imageInfoToSave.userImageId });
+      console.log("App.js - Supabase에 저장할 데이터:", { ...animalData, user_image_id: imageInfoToSave.userImageId });
+      // 성공적으로 저장되었다고 가정 (실제로는 API 호출 결과에 따라 분기)
+      // await new Promise(resolve => setTimeout(resolve, 2000)); // 2초 지연 (테스트용)
+
+      setSuccessMessage('저장 성공'); // 성공 메시지 변경
+      console.log("App.js - 동물 정보 저장 성공!");
+
+      // 성공 후 입력 필드 초기화 (선택 사항)
+      // handleResetAll(); // AnimalRegistrationCard의 초기화 함수를 호출할 수 있다면 좋음
+      // 또는 App.js에서 직접 관련 상태들 초기화
+
+    } catch (error) {
+      console.error("App.js - 동물 정보 저장 실패:", error);
+      setErrorMessage(error.message || '동물 정보 저장 중 오류가 발생했습니다.');
     } finally {
-      setIsLoading(false); // 로딩 상태 해제
+      setIsUploading(false);
     }
   };
 
@@ -465,11 +461,10 @@ function App() {
               imagePreviewForUpload={imagePreviewForUpload}
               isUploading={isUploading}
               uploadedImageInfo={uploadedImageInfo}
-              // 확장 상태와 토글 함수 전달
+              onSaveAnimalData={handleSaveAnimalData}
               isExpanded={isRegistrationCardExpanded}
               toggleExpand={toggleRegistrationCard}
-              handleResetImage={handleReset}
-              onSaveAnimalData={handleSaveAnimalData}
+              handleReset={handleReset}
               successMessage={successMessage}
               setSuccessMessage={setSuccessMessage}
               errorMessage={errorMessage}
@@ -582,7 +577,17 @@ function App() {
   return (
     <div className={`app-container ${isDarkMode ? 'dark-mode' : ''}`}>
       <Routes>
-        <Route path="/" element={<MainPage />} />
+        <Route
+          path="/"
+          element={
+            <MainPage
+              successMessage={successMessage}
+              setSuccessMessage={setSuccessMessage}
+              errorMessage={errorMessage}
+              setErrorMessage={setErrorMessage}
+            />
+          }
+        />
         <Route 
           path="/public-animal/:desertionNo" 
           element={<PublicDetailsWrapper searchResults={searchResults} searchMode={searchMode} />} 

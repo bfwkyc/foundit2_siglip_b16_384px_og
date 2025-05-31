@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import ImageUpload from './ImageUpload';
 import './AnimalRegistrationCard.css'; // CSS 파일도 생성 예정
 import TextInput from './TextInput';
@@ -31,16 +31,33 @@ const AnimalRegistrationCard = ({
   // handleSave, handleResetAll,
   isExpanded, // App.js에서 전달받은 확장 상태
   toggleExpand, // App.js에서 전달받은 확장 상태 토글 함수
-  handleResetImage, // 부모로부터 이미지 초기화 함수를 prop으로 받습니다.
+  handleReset, // 부모로부터 이미지 초기화 함수를 prop으로 받습니다. (이름 변경: handleResetImage -> handleReset)
   onSaveAnimalData, // 부모로부터 받을 저장 데이터 처리 함수
+  successMessage, // App.js에서 전달받은 성공 메시지 상태
+  setSuccessMessage, // App.js에서 전달받은 성공 메시지 설정 함수
+  errorMessage, // App.js에서 전달받은 오류 메시지 상태
+  setErrorMessage, // App.js에서 전달받은 오류 메시지 설정 함수
+  // isUploading prop은 이미 구조 분해 할당에 포함되어 있습니다.
 }) => {
   // isExpanded 상태를 더 이상 내부에서 관리하지 않습니다.
   // const [isExpanded, setIsExpanded] = useState(true);
 
-  // toggleExpand 함수를 더 이상 내부에서 정의하지 않습니다.
-  // const toggleExpand = () => {
-  //   setIsExpanded(!isExpanded);
-  // };
+  // props 로깅 추가
+  console.log("AnimalRegistrationCard props:", {
+    onImageSelected,
+    selectedImage,
+    imagePreviewForUpload,
+    isUploading,
+    uploadedImageInfo,
+    isExpanded,
+    toggleExpand,
+    handleReset,
+    onSaveAnimalData,
+    successMessage,
+    setSuccessMessage,
+    errorMessage,
+    setErrorMessage,
+  });
 
   // react-select 옵션 정의 -> MUI Chip 옵션으로 변경
   const upkindOptions = [
@@ -105,11 +122,15 @@ const AnimalRegistrationCard = ({
     setSelectedMissingDate(new Date()); // 또는 null
 
     // 이미지 상태 초기화 (부모로부터 받은 prop 함수 호출)
-    if (handleResetImage) {
-      handleResetImage();
+    if (handleReset) {
+      handleReset(); // 이름 변경 반영
     }
 
-    console.log("모든 입력 필드 및 이미지 상태 초기화 완료"); // 디버깅 로그
+    // 메시지 상태 초기화 추가
+    if (setSuccessMessage) setSuccessMessage('');
+    if (setErrorMessage) setErrorMessage('');
+
+    console.log("모든 입력 필드, 이미지 상태, 메시지 초기화 완료"); // 디버깅 로그 수정
   };
 
   // MUI Chip 클릭 핸들러 (단일 선택용)
@@ -129,10 +150,10 @@ const AnimalRegistrationCard = ({
   // "저장" 버튼 클릭 핸들러 함수
   const handleSaveAnimal = () => {
     // 1. 필수 값 유효성 검사 (예: 동물 이름, 이미지)
-    if (!animalName.trim()) {
-      alert('동물 이름을 입력해주세요.');
-      return;
-    }
+    // if (!animalName.trim()) {
+    //   alert('동물 이름을 입력해주세요.');
+    //   return;
+    // }
     // selectedImage는 App.js에서 관리하는 상태, 사용자가 새로 선택한 파일
     // uploadedImageInfo는 이미지가 한 번 업로드된 후 백엔드에서 받은 정보
     if (!selectedImage && !uploadedImageInfo) {
@@ -348,6 +369,19 @@ const AnimalRegistrationCard = ({
             neuteryn (중성화 여부): Tag Select (예, 아니오) - 완료
             missing_date (실종/발견 날짜): Calendar Picker - 완료
           */}
+
+          {/* 메시지 및 로딩 표시 영역 */}
+          <div className="message-area">
+            {successMessage && (
+              <p className="success-message">{successMessage}</p>
+            )}
+            {errorMessage && (
+              <p className="error-message">{errorMessage}</p>
+            )}
+            {isUploading && (
+              <p className="loading-message">저장 중...</p>
+            )}
+          </div>
 
           <div className="form-actions">
             <button type="button" onClick={handleSaveAnimal} className="save-button">저장</button>
