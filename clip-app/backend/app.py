@@ -459,7 +459,7 @@ def upload_user_image():
 
             # 기존 임베딩 타입 확인 및 처리 (이전과 동일)
             if not isinstance(existing_embedding, list):
-                logger.error(f"Existing embedding is not a list type: {type(existing_embedding)}")
+                logger.warning(f"Existing embedding is not a list type: {type(existing_embedding)}")
                 if isinstance(existing_embedding, str):
                     try:
                         existing_embedding = json.loads(existing_embedding)
