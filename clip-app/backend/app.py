@@ -564,8 +564,8 @@ def upload_user_image():
         return jsonify({'error': f'이미지 처리 중 오류 발생: {str(e)}'}), 500
 
 if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5002))
     # 서버 실행
     logger.info(f"CLIP API 서버 시작 (포트 {port})")
     logger.info(f"모델: google/siglip-base-patch16-384, 디바이스: {clip_service.device}")
-    port = int(os.environ.get('PORT', 5002))
     app.run(host='0.0.0.0', port=port, debug=True)
