@@ -126,19 +126,19 @@ function App() {
   };
 
   // selectedImage가 변경될 때 imagePreviewForUpload 업데이트
-  // useEffect(() => {
-  //   if (!selectedImage) {
-  //     setImagePreviewForUpload(null);
-  //     return;
-  //   }
+  useEffect(() => {
+    if (!selectedImage) {
+      setImagePreviewForUpload(null);
+      return;
+    }
 
-  //   // File 객체로부터 URL 생성
-  //   const objectUrl = URL.createObjectURL(selectedImage);
-  //   setImagePreviewForUpload(objectUrl);
+    // File 객체로부터 URL 생성
+    const objectUrl = URL.createObjectURL(selectedImage);
+    setImagePreviewForUpload(objectUrl);
 
-  //   // 컴포넌트 언마운트 또는 selectedImage 변경 시 object URL 해제
-  //   return () => URL.revokeObjectURL(objectUrl);
-  // }, [selectedImage]);
+    // 컴포넌트 언마운트 또는 selectedImage 변경 시 object URL 해제
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [selectedImage]);
 
   // 이미지 선택 및 업로드 핸들러
   const handleImageSelectedForUpload = async (file) => {
