@@ -298,53 +298,90 @@ function App() {
 
   // 동물 데이터 저장 핸들러 (단계 6.2)
   const handleSaveAnimalData = async (animalData, newImageFile) => {
-    console.log("App.js - handleSaveAnimalData 호출됨", animalData, newImageFile);
+    console.log("[App.js] handleSaveAnimalData 호출됨");
+    console.log("[App.js] AnimalRegistrationCard로부터 받은 animalData:", animalData);
+    console.log("[App.js] AnimalRegistrationCard로부터 받은 newImageFile:", newImageFile);
+
     setIsUploading(true);
     setSuccessMessage('');
     setErrorMessage('');
 
+    let currentImageInfo = uploadedImageInfo; // 기존 업로드된 이미지 정보
+    // let imageFileToUpload = newImageFile; // 새로 선택된 파일, 없으면 null // App.js 에서 직접 사용하지 않음
+
     try {
-      let imageInfoToSave = uploadedImageInfo; // 기존 업로드된 이미지 정보 사용
-
-      // 새로운 이미지가 선택되었으면 해당 이미지 업로드 및 정보 업데이트
-      if (newImageFile) {
-        console.log("App.js - 새 이미지 파일 감지됨, 업로드 시도:", newImageFile.name);
-        const uploadResponse = await uploadUserImage(newImageFile);
+      // 1. 이미지 처리: 새 이미지가 있거나, 기존 이미지가 없는 경우에만 업로드 시도
+      // AnimalRegistrationCard에서 onImageSelected를 통해 selectedImage가 이미 업데이트 되었어야 함.
+      // newImageFile은 selectedImage와 동일한 파일을 참조할 것으로 예상.
+      if (newImageFile) { // AnimalRegistrationCard에서 새 이미지를 전달한 경우
+        console.log("[App.js] 새 이미지 파일이 제공되어 업로드를 시도합니다.", newImageFile.name);
+        const uploadResponse = await uploadUserImage(newImageFile); // api.js의 uploadUserImage 사용
         if (uploadResponse && uploadResponse.user_image_id) {
-          imageInfoToSave = {
-            embedding: uploadResponse.embedding,
-            userImageId: uploadResponse.user_image_id
+          currentImageInfo = {
+            userImageId: uploadResponse.user_image_id,
+            embedding: uploadResponse.embedding, 
+            isDuplicate: uploadResponse.is_duplicate || false, // 백엔드 응답에 따라
           };
-          setUploadedImageInfo(imageInfoToSave); // 업로드된 이미지 정보 업데이트
-          setSelectedImage(newImageFile); // 미리보기 및 상태 업데이트
-          console.log("App.js - 새 이미지 업로드 및 정보 업데이트 성공:", imageInfoToSave);
+          setUploadedImageInfo(currentImageInfo); // 새로 업로드된 이미지 정보로 상태 업데이트
+          console.log("[App.js] 새 이미지 업로드/확인 성공:", currentImageInfo);
+          // 중복 이미지인 경우 메시지를 successMessage에 설정할 수 있음
+          if (currentImageInfo.isDuplicate) {
+            setSuccessMessage('이미지가 이미 등록되어 있습니다. 기존 이미지 정보를 사용합니다.');
+          }
         } else {
-          throw new Error('새로운 이미지 업로드에 실패했습니다.');
+          throw new Error(uploadResponse.error || '이미지 업로드 후 유효한 응답을 받지 못했습니다.');
         }
+      } else if (currentImageInfo && currentImageInfo.userImageId) {
+        console.log("[App.js] 새 이미지 파일은 없으나, 기존에 업로드된 이미지 정보를 사용합니다.", currentImageInfo.userImageId);
+      } else {
+        console.error("[App.js] 저장할 이미지 정보가 없습니다. (새 파일도, 기존 업로드 정보도 없음)");
+        throw new Error('동물 사진이 선택되지 않았습니다. 이미지를 먼저 선택/업로드해주세요.');
       }
 
-      // 이미지 정보가 있는지 최종 확인 (기존 이미지도, 새로 업로드된 이미지도 없을 경우)
-      if (!imageInfoToSave || !imageInfoToSave.userImageId) {
-        console.error("App.js - 저장할 이미지 정보(ID)가 없습니다.");
-        throw new Error('저장할 동물의 이미지 정보가 없습니다. 이미지를 먼저 업로드해주세요.');
+      // 2. 메타데이터 저장 (이미지 ID와 함께)
+      if (!currentImageInfo || !currentImageInfo.userImageId) {
+        throw new Error('메타데이터를 저장하기 위한 이미지 ID가 없습니다.');
       }
 
-      // TODO: 여기에 Supabase에 동물 정보와 이미지 ID (imageInfoToSave.userImageId)를 저장하는 로직 추가
-      // 예시: const saveResult = await supabase.from('your_table').insert({ ...animalData, user_image_id: imageInfoToSave.userImageId });
-      console.log("App.js - Supabase에 저장할 데이터:", { ...animalData, user_image_id: imageInfoToSave.userImageId });
-      // 성공적으로 저장되었다고 가정 (실제로는 API 호출 결과에 따라 분기)
-      // await new Promise(resolve => setTimeout(resolve, 2000)); // 2초 지연 (테스트용)
+      const payload = {
+        ...animalData, // AnimalRegistrationCard에서 받은 모든 동물 정보
+        user_image_id: currentImageInfo.userImageId, // 이미지 ID 추가
+      };
 
-      setSuccessMessage('저장 성공'); // 성공 메시지 변경
-      console.log("App.js - 동물 정보 저장 성공!");
+      console.log("[App.js] 백엔드 /api/save_animal_metadata 로 전송할 최종 payload:", payload);
 
-      // 성공 후 입력 필드 초기화 (선택 사항)
-      // handleResetAll(); // AnimalRegistrationCard의 초기화 함수를 호출할 수 있다면 좋음
-      // 또는 App.js에서 직접 관련 상태들 초기화
+      // api.js에 saveAnimalMetadata 함수가 정의되어 있다고 가정.
+      // 정의되어 있지 않다면 아래 fetch 로직을 직접 사용하거나 api.js에 추가 필요.
+      // const metadataResponse = await saveAnimalMetadata(payload); 
 
-    } catch (error) {
-      console.error("App.js - 동물 정보 저장 실패:", error);
-      setErrorMessage(error.message || '동물 정보 저장 중 오류가 발생했습니다.');
+      // 직접 fetch 호출 예시 (api.js에 함수가 없다면 사용)
+      const backendUrl = process.env.REACT_APP_BACKEND_URL || 'http://localhost:5002'; // .env 설정 필요
+      const response = await fetch(`${backendUrl}/api/save_animal_metadata`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const metadataResponse = await response.json();
+
+      if (!response.ok) {
+        // HTTP 상태 코드가 2xx가 아닌 경우 에러로 처리
+        throw new Error(metadataResponse.error || `메타데이터 저장 실패: ${response.statusText}`);
+      }
+      
+      console.log("[App.js] 메타데이터 저장 API 응답:", metadataResponse);
+      setSuccessMessage(metadataResponse.message || '동물 정보가 성공적으로 저장되었습니다!');
+      
+      // 성공 후 입력 필드 초기화 (선택적) - AnimalRegistrationCard의 handleResetAll과 유사한 로직 필요
+      // 또는 AnimalRegistrationCard에 초기화 트리거 전달
+      // handleReset(); // App.js의 handleReset은 검색 관련 상태만 초기화하므로, 폼 초기화는 별도 필요
+
+    } catch (err) {
+      console.error("[App.js] 동물 정보 저장 중 오류 발생:", err);
+      // err.message가 이미 throw new Error()에서 설정된 메시지일 것임.
+      setErrorMessage(err.message || '동물 정보 저장에 실패했습니다. 다시 시도해주세요.');
     } finally {
       setIsUploading(false);
     }
