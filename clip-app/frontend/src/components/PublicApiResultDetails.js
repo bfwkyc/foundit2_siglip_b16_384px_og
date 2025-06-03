@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import './ResultView.css'; // 경로는 이미 ResultView.css로 되어있음
 
 const PublicApiResultDetails = ({ itemData, onBackToList }) => {
+  console.log("PublicApiResultDetails rendered with itemData:", itemData); // itemData 상태 확인 로그 추가
   const galleryRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [imagesToDisplay, setImagesToDisplay] = useState([]);
@@ -12,12 +13,14 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
   }, []);
 
   useEffect(() => {
+    console.log("PublicApiResultDetails useEffect triggered. itemData:", itemData); // useEffect 시작 로그 추가
     const availableImages = [];
-    if (itemData.popfile1) availableImages.push({ key: 'popfile1', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile1)}` });
-    if (itemData.popfile2) availableImages.push({ key: 'popfile2', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile2)}` });
+    if (itemData && itemData.popfile1) availableImages.push({ key: 'popfile1', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile1)}` });
+    if (itemData && itemData.popfile2) availableImages.push({ key: 'popfile2', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile2)}` });
     setImagesToDisplay(availableImages);
     setActiveIndex(0); // Reset active index when images change
-  }, [itemData.popfile1, itemData.popfile2, process.env.REACT_APP_BACKEND_URL]);
+    console.log('REACT_APP_BACKEND_URL in PublicApiResultDetails:', process.env.REACT_APP_BACKEND_URL);
+  }, [itemData]);
 
   useEffect(() => {
     const galleryElement = galleryRef.current;
@@ -86,7 +89,35 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
         <div className="responsive-image-gallery" ref={galleryRef}>
           {imagesToDisplay.map((img, index) => (
             <div className="details-image-container" key={img.key} data-index={index}>
-              <img src={img.src} alt={`동물 이미지 ${index + 1}`} className="details-image" />
+              <img 
+                src={img.src} 
+                alt={`동물 이미지 ${index + 1}`} 
+                className="details-image"
+                onError={(e) => {
+                  console.error(`Image load failed for src: ${img.src}`, e);
+                  e.target.style.display = 'none'; // 이미지를 숨김
+                  const errorDiv = e.target.parentNode.querySelector('.image-load-error-placeholder');
+                  if (errorDiv) {
+                    errorDiv.style.display = 'flex'; // 에러 메시지 표시
+                  } else {
+                    const newErrorDiv = document.createElement('div');
+                    newErrorDiv.textContent = '이미지를 표시할 수 없습니다.';
+                    newErrorDiv.className = 'image-load-error-placeholder'; // 아래 CSS와 일치
+                    newErrorDiv.style.display = 'flex';
+                    newErrorDiv.style.justifyContent = 'center';
+                    newErrorDiv.style.alignItems = 'center';
+                    newErrorDiv.style.width = '100%';
+                    newErrorDiv.style.height = '200px'; // 이미지 컨테이너 높이에 맞게 조절
+                    newErrorDiv.style.border = '1px dashed #ccc';
+                    newErrorDiv.style.color = '#888';
+                    e.target.parentNode.appendChild(newErrorDiv);
+                  }
+                }}
+              />
+              {/* 에러 메시지를 위한 플레이스홀더 (초기에는 숨김) */}
+              <div className="image-load-error-placeholder" style={{display: 'none', justifyContent: 'center', alignItems: 'center', width: '100%', height: '200px', border: '1px dashed #ccc', color: '#888'}}>
+                이미지를 표시할 수 없습니다.
+              </div>
             </div>
           ))}
           {imagesToDisplay.length === 0 && (

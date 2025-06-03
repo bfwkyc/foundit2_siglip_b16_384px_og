@@ -22,7 +22,17 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
   // console.log를 추가하여 모든 렌더링 시 최신 location.state 확인
   console.log("[PublicDetailsWrapper] Current location:", location);
 
+  // 추가된 로그: searchResults와 desertionNo 확인
+  console.log("[PublicDetailsWrapper] Received searchResults (length):", searchResults ? searchResults.length : 'searchResults is null or undefined');
+  if (searchResults && searchResults.length > 0) {
+    console.log("[PublicDetailsWrapper] First 3 items of searchResults:", searchResults.slice(0, 3));
+  }
+  console.log("[PublicDetailsWrapper] desertionNo from URL params:", desertionNo);
+
   const itemData = searchResults?.find(item => item.desertionno === desertionNo);
+
+  // 추가된 로그: itemData 확인
+  console.log("[PublicDetailsWrapper] Found itemData:", itemData);
 
   const handleBackToList = () => {
     console.log("[PublicDetailsWrapper] handleBackToList called.");
@@ -116,19 +126,19 @@ function App() {
   };
 
   // selectedImage가 변경될 때 imagePreviewForUpload 업데이트
-  useEffect(() => {
-    if (!selectedImage) {
-      setImagePreviewForUpload(null);
-      return;
-    }
+  // useEffect(() => {
+  //   if (!selectedImage) {
+  //     setImagePreviewForUpload(null);
+  //     return;
+  //   }
 
-    // File 객체로부터 URL 생성
-    const objectUrl = URL.createObjectURL(selectedImage);
-    setImagePreviewForUpload(objectUrl);
+  //   // File 객체로부터 URL 생성
+  //   const objectUrl = URL.createObjectURL(selectedImage);
+  //   setImagePreviewForUpload(objectUrl);
 
-    // 컴포넌트 언마운트 또는 selectedImage 변경 시 object URL 해제
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [selectedImage]);
+  //   // 컴포넌트 언마운트 또는 selectedImage 변경 시 object URL 해제
+  //   return () => URL.revokeObjectURL(objectUrl);
+  // }, [selectedImage]);
 
   // 이미지 선택 및 업로드 핸들러
   const handleImageSelectedForUpload = async (file) => {
@@ -177,9 +187,9 @@ function App() {
   };
 
   // 초기 searchResults를 빈 배열로 설정하여, PublicDetailsWrapper 등에서 타입 에러 방지
-  useEffect(() => {
-    setSearchResults(null);
-  }, []);
+  // useEffect(() => {
+  //   setSearchResults(null);
+  // }, []); // 이 부분을 주석 처리
 
   // 서버 상태 및 모델 정보 로드
   useEffect(() => {
@@ -269,17 +279,28 @@ function App() {
         // 임베딩 데이터는 너무 길 수 있으므로 직접 로깅하지 않음
       });
       // uploadedImageInfo 객체 전체가 아닌 .embedding 필드만 전달
-      const result = await searchPublicAnimals(uploadedImageInfo.embedding, selectedSido, matchThreshold);
-      console.log('공공 API 동물 검색 결과:', result);
+      const rawResults = await searchPublicAnimals(uploadedImageInfo.embedding, selectedSido, matchThreshold);
+      console.log('Raw public API search results from backend:', rawResults); // 백엔드 원본 결과 로깅 추가
 
-      if (result && result.results && Array.isArray(result.results)) {
-        setSearchResults(result.results);
-        setProcessingTime(result.query_info?.processing_time_ms || 0); // 백엔드 응답 구조 변경에 맞춤
-      } else if (result && Array.isArray(result)) {
-        setSearchResults(result);
+      if (rawResults && rawResults.results && Array.isArray(rawResults.results)) {
+        const processedResults = rawResults.results.map(item => ({
+          ...item,
+          // 백엔드가 popfile1, popfile2 등을 이미지 원본 URL로 제공한다고 가정
+          // 상세 페이지에서는 popfile1, popfile2를 모두 사용하지만, 목록에서는 첫 번째 이미지만 사용
+          imageUrl: item.popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(item.popfile1)}` : (item.imageUrl || null) 
+        }));
+        setSearchResults(processedResults);
+        setProcessingTime(rawResults.query_info?.processing_time_ms || 0); // 백엔드 응답 구조 변경에 맞춤
+      } else if (rawResults && Array.isArray(rawResults)) { // 백엔드가 results 키 없이 배열만 반환하는 경우
+        const processedResults = rawResults.map(item => ({
+          ...item,
+          imageUrl: item.popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(item.popfile1)}` : (item.imageUrl || null)
+        }));
+        setSearchResults(processedResults);
+        // 이 경우 processingTime을 설정할 방법이 명확하지 않으므로, 필요하다면 백엔드 응답 구조를 일관되게 변경하는 것이 좋습니다.
       } else {
         setSearchResults([]); // 결과가 없거나 형식 오류 시 빈 배열
-        console.warn('공공 DB 검색 결과 형식이 예상과 다릅니다:', result);
+        console.warn('공공 DB 검색 결과 형식이 예상과 다릅니다:', rawResults);
       }
     } catch (err) {
       console.error('공공 DB 검색 중 오류 발생:', err);
@@ -355,33 +376,42 @@ function App() {
       // const metadataResponse = await saveAnimalMetadata(payload); 
 
       // 직접 fetch 호출 예시 (api.js에 함수가 없다면 사용)
-      const backendUrl = process.env.REACT_APP_BACKEND_URL || 'http://localhost:5002'; // .env 설정 필요
+      const backendUrl = process.env.REACT_APP_BACKEND_URL; // 여기서 직접 사용
+      if (!backendUrl) {
+        console.error("CRITICAL: REACT_APP_BACKEND_URL is not set! Please check your .env file and restart the server.");
+        throw new Error("백엔드 URL이 설정되지 않았습니다.");
+      }
+      console.log("Using backend URL for save_animal_metadata:", backendUrl);
+
+      // fetch API를 사용하여 백엔드에 POST 요청
       const response = await fetch(`${backendUrl}/api/save_animal_metadata`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true' // Cloudflare Tunnel을 위한 헤더
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload)
       });
 
-      const metadataResponse = await response.json();
+      const responseData = await response.json();
 
       if (!response.ok) {
-        // HTTP 상태 코드가 2xx가 아닌 경우 에러로 처리
-        throw new Error(metadataResponse.error || `메타데이터 저장 실패: ${response.statusText}`);
+        // HTTP 상태 코드가 2xx가 아닐 경우 에러 처리
+        console.error("Supabase 저장 실패 (API 응답 에러):", responseData);
+        throw new Error(responseData.error || '데이터 저장 실패');
       }
       
-      console.log("[App.js] 메타데이터 저장 API 응답:", metadataResponse);
-      setSuccessMessage(metadataResponse.message || '동물 정보가 성공적으로 저장되었습니다!');
-      
-      // 성공 후 입력 필드 초기화 (선택적) - AnimalRegistrationCard의 handleResetAll과 유사한 로직 필요
-      // 또는 AnimalRegistrationCard에 초기화 트리거 전달
-      // handleReset(); // App.js의 handleReset은 검색 관련 상태만 초기화하므로, 폼 초기화는 별도 필요
+      // 성공 메시지 설정
+      setSuccessMessage('데이터가 성공적으로 저장되었습니다!');
+      console.log('데이터 저장 성공:', responseData);
+      // 성공 시 입력 필드 초기화 (필요하다면)
+      // setSelectedImage(null);
+      // setSelectedSido('');
+      // setTextInput('');
 
     } catch (err) {
-      console.error("[App.js] 동물 정보 저장 중 오류 발생:", err);
-      // err.message가 이미 throw new Error()에서 설정된 메시지일 것임.
-      setErrorMessage(err.message || '동물 정보 저장에 실패했습니다. 다시 시도해주세요.');
+      console.error('데이터 저장 중 오류 발생:', err);
+      setError(err.message || '데이터 저장 중 알 수 없는 오류가 발생했습니다.');
     } finally {
       setIsUploading(false);
     }
