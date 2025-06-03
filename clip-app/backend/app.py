@@ -372,196 +372,207 @@ def image_proxy():
 
 @app.route('/api/upload_user_image', methods=['POST'])
 def upload_user_image():
-    animal_data_json = request.form.get('animalData')
-    animal_info = None
-    if animal_data_json:
-        try:
-            animal_info = json.loads(animal_data_json)
-            logger.info(f"Received animalData: {animal_info}")
-        except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse animalData JSON: {e}")
-            return jsonify({'error': '잘못된 형식의 동물 정보입니다 (JSON 파싱 실패)'}), 400
+    """
+    사용자가 업로드한 이미지를 처리하고, 임베딩을 생성하며,
+    이미지 해시를 기반으로 중복을 확인한 후 Supabase에 저장합니다.
+    중복 이미지가 아닐 경우에만 새로운 user_image_id를 생성하고 저장하며,
+    중복 이미지일 경우 기존 user_image_id와 임베딩을 반환합니다.
+    """
+    logger.info("Received request for /api/upload_user_image")
 
     if 'image' not in request.files:
-        logger.warning("Upload attempt without image file.")
-        return jsonify({'error': '이미지 파일이 필요합니다'}), 400
+        logger.warning("No image file provided in the request.")
+        return jsonify({'error': '이미지 파일이 필요합니다.'}), 400
 
     file = request.files['image']
+
     if file.filename == '':
-        logger.warning("Upload attempt with empty filename.")
-        return jsonify({'error': '선택된 파일이 없습니다'}), 400
+        logger.warning("No file selected.")
+        return jsonify({'error': '선택된 파일이 없습니다.'}), 400
 
     if not allowed_file(file.filename):
-        logger.warning(f"Upload attempt with not allowed file type: {file.filename}")
-        return jsonify({'error': '허용되지 않는 파일 형식입니다 (png, jpg, jpeg 허용)'}), 400
-
-    name = request.form.get('name')
-    upkindnm = request.form.get('upkindnm')
-    kindnm = request.form.get('kindnm')
-    sexcd = request.form.get('sexcd')
-    colorcd = request.form.get('colorcd')
-    neuteryn = request.form.get('neuteryn')
-    specialmark = request.form.get('specialmark')
-    missing_date = request.form.get('missing_date')
-    missing_location = request.form.get('missing_location')
-    missing_details = request.form.get('missing_details')
-    original_filename_secure = secure_filename(file.filename) # 원본 파일명 안전하게 처리
+        logger.warning(f"File type not allowed: {file.filename}")
+        return jsonify({'error': '허용되지 않는 파일 형식입니다. (png, jpg, jpeg)'}), 400
 
     try:
+        filename = secure_filename(file.filename)
+        
+        # 파일을 메모리에서 직접 처리 (임시 파일 저장 X)
         image_bytes = file.read()
-        file.seek(0) 
+        file.seek(0) # 다음 처리를 위해 파일 포인터 재설정 (필요시)
 
+        # 1. 이미지 해시 생성
         image_hash = hashlib.sha256(image_bytes).hexdigest()
-        logger.info(f"Image hash calculated: {image_hash} for filename: {original_filename_secure}")
+        logger.info(f"Generated image hash: {image_hash}")
 
-        existing_image_response = clip_service.supabase.table('upload_user_siglip_b_16_384px') \
-            .select('user_image_id, image_embedding, stored_image_path') \
-            .eq('image_hash', image_hash) \
-            .execute()
+        # 2. Supabase에서 이미지 해시로 중복 검사
+        supabase_client = clip_service.get_supabase_client()
+        
+        existing_image_query = supabase_client.table('upload_user_siglip_b_16_384px') \
+                                       .select('user_image_id, image_embedding') \
+                                       .eq('image_hash', image_hash) \
+                                       .execute()
 
-        if existing_image_response.data:
-            logger.info(f"Duplicate image found with hash: {image_hash}")
-            existing_image_data = existing_image_response.data[0] # 변수명 변경
-            existing_user_image_id = existing_image_data.get('user_image_id')
-            existing_embedding = existing_image_data.get('image_embedding')
-            existing_stored_image_path = existing_image_data.get('stored_image_path')
+        logger.info(f"Supabase query for existing image hash executed. Response: {existing_image_query.data}")
 
-            # 동물 정보 업데이트 로직 추가
-            if animal_info: # animalData가 함께 전송되었을 경우에만 업데이트 시도
-                update_payload = {}
-                # animal_info에서 실제 DB 컬럼명과 매칭되는 키만 추출하여 업데이트 준비
-                # 예: animal_info의 'name' -> DB의 'name' 컬럼
-                # animal_info의 'upkindnm' -> DB의 'upkindnm' 컬럼 등
-                # 실제 DB 컬럼명에 맞게 animal_info의 키를 매핑해야 함
-                # 여기서는 animal_info의 키가 DB 컬럼명과 일치한다고 가정합니다.
-                for key, value in animal_info.items():
-                    # DB에 실제로 있는 컬럼만 업데이트 대상에 포함 (예시, 실제 컬럼 목록 확인 필요)
-                    allowed_update_keys = ['name', 'upkindnm', 'kindnm', 'sexcd', 'colorcd', 'neuteryn', 'specialmark', 'missing_date', 'missing_location', 'missing_details']
-                    if key in allowed_update_keys:
-                        update_payload[key] = value
-                
-                if update_payload: # 업데이트할 내용이 있다면
-                    try:
-                        update_response = clip_service.supabase.table('upload_user_siglip_b_16_384px') \
-                            .update(update_payload) \
-                            .eq('user_image_id', existing_user_image_id) \
-                            .execute()
-                        logger.info(f"Animal info updated for existing image (user_image_id: {existing_user_image_id}): {update_response.data}")
-                        message_to_return = "이미지 확인 및 동물 정보 업데이트 성공"
-                    except Exception as e:
-                        logger.error(f"Error updating animal info for existing image (user_image_id: {existing_user_image_id}): {e}")
-                        # 업데이트 실패해도 일단 기존 이미지 정보는 반환 (또는 에러 처리 강화)
-                        message_to_return = "이미지 확인, 동물 정보 업데이트 중 오류 발생"
-                else:
-                    message_to_return = "이미지가 이미 존재합니다. (업데이트할 동물 정보 없음)"
+        if existing_image_query.data:
+            existing_image_data = existing_image_query.data[0]
+            user_image_id = existing_image_data['user_image_id']
+            
+            image_embedding_from_db = existing_image_data.get('image_embedding')
+            if isinstance(image_embedding_from_db, str):
+                logger.warning(f"Existing embedding is not a list type: {type(image_embedding_from_db)}. Attempting to convert.")
+                try:
+                    image_embedding = json.loads(image_embedding_from_db)
+                except json.JSONDecodeError:
+                    logger.error(f"Failed to decode existing image embedding string: {image_embedding_from_db}")
+                    return jsonify({'error': '기존 임베딩 데이터 변환 실패'}), 500
+            elif isinstance(image_embedding_from_db, list):
+                image_embedding = image_embedding_from_db
             else:
-                message_to_return = "이미지가 이미 존재합니다. (함께 전송된 동물 정보 없음)"
+                logger.error(f"Unexpected type for existing image embedding: {type(image_embedding_from_db)}")
+                image_embedding = None 
 
-            # 기존 임베딩 타입 확인 및 처리 (이전과 동일)
-            if not isinstance(existing_embedding, list):
-                logger.warning(f"Existing embedding is not a list type: {type(existing_embedding)}")
-                if isinstance(existing_embedding, str):
-                    try:
-                        existing_embedding = json.loads(existing_embedding)
-                    except json.JSONDecodeError:
-                        return jsonify({'error': '기존 이미지 임베딩 로드 중 문제가 발생했습니다.'}), 500
-                else:
-                    return jsonify({'error': '기존 이미지 임베딩 로드 중 문제가 발생했습니다.'}), 500
+            logger.info(f"Duplicate image detected. Returning existing user_image_id: {user_image_id}")
+            return jsonify({
+                'message': '중복된 이미지입니다. 기존 정보를 사용합니다.',
+                'user_image_id': user_image_id,
+                'embedding': image_embedding,
+                'is_duplicate': True 
+            }), 200
 
-            response_payload = {
-                "embedding": existing_embedding,
-                "user_image_id": existing_user_image_id,
-                "message": message_to_return, # 수정된 메시지
-                "stored_image_path": existing_stored_image_path
-            }
-            return Response(json.dumps(response_payload), mimetype='application/json', status=200)
-
-        logger.info(f"New image (hash: {image_hash}). Processing...")
-        
+        # 3. 중복이 아니면, 이미지 임베딩 생성
+        image_stream = BytesIO(image_bytes)
         temp_dir = app.config['UPLOAD_FOLDER']
-        # UUID를 파일명에 추가하여 중복 방지 및 고유성 확보
-        temp_filename = f"{str(uuid.uuid4())}_{original_filename_secure}"
+        temp_filename = f"{uuid.uuid4().hex}_{filename}"
         temp_filepath = os.path.join(temp_dir, temp_filename)
-        
+
         with open(temp_filepath, 'wb') as temp_f:
-            temp_f.write(image_bytes) # image_bytes를 직접 사용
+            temp_f.write(image_bytes)
         
-        logger.info(f"Image temporarily saved to: {temp_filepath}")
+        new_image_embedding = None
+        try:
+            new_image_embedding_array = clip_service.generate_image_embedding(temp_filepath)
+            if hasattr(new_image_embedding_array, 'tolist'):
+                 new_image_embedding = new_image_embedding_array.tolist()
+            else:
+                 new_image_embedding = new_image_embedding_array 
+                 logger.warning(f"generate_image_embedding did not return a numpy array. Type: {type(new_image_embedding_array)}")
 
-        stored_image_url = clip_service._upload_image_to_storage(temp_filepath, destination_path_prefix="user_uploads/")
-        
-        if not stored_image_url:
+        finally:
             if os.path.exists(temp_filepath):
                 os.remove(temp_filepath)
-            logger.error(f"Failed to upload image to Supabase Storage for hash: {image_hash}")
-            return jsonify({'error': 'Supabase Storage에 이미지 업로드 실패'}), 500
         
-        logger.info(f"Image uploaded to Supabase Storage: {stored_image_url}")
+        if new_image_embedding is None:
+            logger.error("Failed to generate embedding for new image.")
+            return jsonify({'error': '이미지 임베딩 생성에 실패했습니다.'}), 500
 
-        image_embedding_np = clip_service.generate_image_embedding(temp_filepath)
-        if image_embedding_np is None:
-            if os.path.exists(temp_filepath):
-                os.remove(temp_filepath)
-            logger.error(f"Failed to generate image embedding for hash: {image_hash}")
-            return jsonify({'error': '이미지 임베딩 생성 실패'}), 500
-        
-        image_embedding_list = image_embedding_np.tolist()
-        logger.info(f"Image embedding generated for hash: {image_hash}")
+        # 4. 새로운 user_image_id 생성 (UUID 사용)
+        new_user_image_id = str(uuid.uuid4())
+        logger.info(f"New image. Generated user_image_id: {new_user_image_id}")
 
-        if os.path.exists(temp_filepath):
-            os.remove(temp_filepath)
-            logger.info(f"Temporary file deleted: {temp_filepath}")
+        # 5. Supabase에 이미지 메타데이터, 해시, 임베딩 저장
+        storage_path = f"user_uploaded_images/{new_user_image_id}_{filename}"
 
-        user_image_id = str(uuid.uuid4())
-        
-        insert_data = {
-            'user_image_id': user_image_id,
+        db_insert_data = {
+            'user_image_id': new_user_image_id,
             'image_hash': image_hash,
-            'image_embedding': image_embedding_list,
-            'original_filename': original_filename_secure, # 안전한 파일명 사용
-            'stored_image_path': stored_image_url,
-            'name': name,
-            'upkindnm': upkindnm,
-            'kindnm': kindnm,
-            'sexcd': sexcd,
-            'colorcd': colorcd,
-            'neuteryn': neuteryn,
-            'specialmark': specialmark,
-            'missing_date': missing_date,
-            'missing_location': missing_location,
-            'missing_details': missing_details
+            'image_embedding': new_image_embedding,
+            'original_filename': filename,
+            'uploaded_at': datetime.utcnow().isoformat(),
+            'stored_image_path': storage_path 
         }
-        if animal_info: # animalData가 있을 경우에만 추가
-            # animal_info의 키가 DB 컬럼명과 일치한다고 가정
-            # DB에 있는 컬럼만 insert_data에 추가
-            db_columns = ['name', 'upkindnm', 'kindnm', 'sexcd', 'colorcd', 'neuteryn', 'specialmark', 'missing_date', 'missing_location', 'missing_details'] # 실제 DB 컬럼 목록
-            for key, value in animal_info.items():
-                if key in db_columns:
-                    insert_data[key] = value
+        
+        insert_response = supabase_client.table('upload_user_siglip_b_16_384px') \
+                                         .insert(db_insert_data) \
+                                         .execute()
 
-        # 로그 추가: 최종 insert_data 확인
-        logger.info(f"Data to be inserted into DB: {insert_data}")
-        
-        data, count = clip_service.supabase.table('upload_user_siglip_b_16_384px').insert(insert_data).execute()
-        
-        # 에러 처리 강화
-        if not data or not data[0]: # Supabase 응답 형식에 따라 data[0]이 없을 수 있음. 실제 응답 확인 필요
-            logger.error(f"Failed to insert data into Supabase. Response: {data}")
-            return jsonify({'error': '데이터베이스 저장 실패'}), 500
-        
-        logger.info(f"Data inserted into Supabase for user_image_id: {user_image_id}")
-
-        return jsonify({
-            "embedding": image_embedding_list,
-            "user_image_id": user_image_id,
-            "message": "이미지 및 동물 정보 저장 성공", # 수정된 메시지
-            "stored_image_path": stored_image_url
-        }), 201
+        if insert_response.data:
+            logger.info(f"Successfully inserted new image metadata to DB. Response: {insert_response.data}")
+            return jsonify({
+                'message': '이미지가 성공적으로 업로드되고 처리되었습니다.',
+                'user_image_id': new_user_image_id,
+                'embedding': new_image_embedding,
+                'is_duplicate': False
+            }), 201
+        else:
+            logger.error(f"Failed to insert new image metadata to DB. Error: {getattr(insert_response, 'error', 'Unknown error')}")
+            return jsonify({'error': f'데이터베이스 저장에 실패했습니다.'}), 500
 
     except Exception as e:
-        logger.error(f"Error in upload_user_image: {e}")
+        logger.error(f"Error in /api/upload_user_image: {e}")
         logger.error(traceback.format_exc())
         return jsonify({'error': f'이미지 처리 중 오류 발생: {str(e)}'}), 500
+
+@app.route('/api/save_animal_metadata', methods=['POST'])
+def save_animal_metadata():
+    """
+    프론트엔드로부터 받은 동물 메타데이터를 user_image_id를 기준으로 Supabase에 저장 또는 업데이트합니다.
+    """
+    logger.info("Received request for /api/save_animal_metadata")
+
+    if not request.is_json:
+        logger.warning("Request is not JSON")
+        return jsonify({'error': 'JSON 형식의 요청이 필요합니다.'}), 400
+
+    data = request.get_json()
+    logger.info(f"Received data: {data}")
+
+    if 'user_image_id' not in data or not data['user_image_id']:
+        logger.warning(f"Missing user_image_id in request data")
+        return jsonify({'error': 'user_image_id가 누락되었습니다.'}), 400
+
+    user_image_id = data.get('user_image_id')
+
+    metadata_to_save = {
+        'name': data.get('name'),
+        'upkindnm': data.get('upkindnm'),
+        'upkindcd': data.get('upkindcd'),
+        'kindnm': data.get('kindnm'),
+        'sexcd': data.get('sexcd'),
+        'colorcd': data.get('colorcd'),
+        'neuteryn': data.get('neuteryn'),
+        'specialmark': data.get('specialmark'),
+        'missing_date': data.get('missing_date'),
+        'missing_location': data.get('missing_location'),
+        'missing_details': data.get('missing_details'),
+    }
+
+    try:
+        supabase_client = clip_service.get_supabase_client()
+        
+        logger.info(f"Attempting to update metadata for user_image_id: {user_image_id} with data: {metadata_to_save}")
+        
+        update_response = supabase_client.table('upload_user_siglip_b_16_384px') \
+                                     .update(metadata_to_save) \
+                                     .eq('user_image_id', user_image_id) \
+                                     .execute()
+        
+        if update_response.data:
+            logger.info(f"Successfully updated metadata for user_image_id: {user_image_id}. Response: {update_response.data}")
+            return jsonify({'message': '동물 정보가 성공적으로 업데이트되었습니다.', 'data': update_response.data}), 200
+        else:
+            if hasattr(update_response, 'error') and update_response.error is not None:
+                 logger.error(f"Error updating metadata for user_image_id: {user_image_id}. Error: {update_response.error}")
+                 return jsonify({'error': f'데이터베이스 업데이트 중 오류 발생: {update_response.error.get("message", "알 수 없는 오류")}'}), 500
+            
+            check_existence = supabase_client.table('upload_user_siglip_b_16_384px') \
+                                             .select('user_image_id') \
+                                             .eq('user_image_id', user_image_id) \
+                                             .maybe_single() \
+                                             .execute()
+            
+            if check_existence.data:
+                logger.info(f"Metadata for user_image_id: {user_image_id} already up-to-date or no changes applied. Update response was empty but record exists.")
+                return jsonify({'message': '동물 정보가 이미 최신 상태이거나 변경사항이 없습니다.', 'data': []}), 200
+            else:
+                logger.error(f"Failed to update metadata: user_image_id {user_image_id} not found in DB for update, though it should exist.")
+                return jsonify({'error': f'메타데이터를 업데이트할 대상 동물 정보를 찾을 수 없습니다 (ID: {user_image_id}). 먼저 이미지를 등록해주세요.'}), 404
+
+    except Exception as e:
+        logger.error(f"Error in /api/save_animal_metadata for user_image_id {user_image_id}: {e}")
+        logger.error(traceback.format_exc())
+        return jsonify({'error': f'메타데이터 저장 중 서버 오류 발생: {str(e)}'}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5002))

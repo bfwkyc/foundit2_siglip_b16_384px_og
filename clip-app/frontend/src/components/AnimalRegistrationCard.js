@@ -61,15 +61,15 @@ const AnimalRegistrationCard = ({
 
   // react-select 옵션 정의 -> MUI Chip 옵션으로 변경
   const upkindOptions = [
-    { key: 'dog', label: '개' },
-    { key: 'cat', label: '고양이' },
-    { key: 'etc', label: '기타' },
+    { key: 'dog', label: '개', apiCode: '417000' },
+    { key: 'cat', label: '고양이', apiCode: '422400' },
+    { key: 'etc', label: '기타', apiCode: '429900' },
   ];
 
   const sexOptions = [
-    { key: 'male', label: '수컷' },
-    { key: 'female', label: '암컷' },
-    { key: 'unknown', label: '미상' },
+    { key: 'male', label: '수컷', apiCode: 'M' },
+    { key: 'female', label: '암컷', apiCode: 'F' },
+    { key: 'unknown', label: '미상', apiCode: 'Q' },
   ];
 
   const colorOptions = [
@@ -85,8 +85,9 @@ const AnimalRegistrationCard = ({
   ];
 
   const neuterOptions = [
-    { key: 'yes', label: '예' },
-    { key: 'no', label: '아니오' },
+    { key: 'yes', label: '예', apiCode: 'Y' },
+    { key: 'no', label: '아니오', apiCode: 'N' },
+    { key: 'unknown', label: '미상', apiCode: 'U' },
   ];
 
   // TODO: 아래 value 및 onChange는 App.js에서 상태 관리 후 props로 받아야 합니다.
@@ -162,13 +163,18 @@ const AnimalRegistrationCard = ({
     }
 
     // 2. 모든 입력 데이터 수집
+    const selectedUpkindOption = upkindOptions.find(option => option.key === selectedUpkind);
+    const selectedSexOption = sexOptions.find(option => option.key === selectedSex);
+    const selectedNeuterOption = neuterOptions.find(option => option.key === selectedNeuter);
+
     const animalData = {
       name: animalName.trim(),
-      upkindnm: selectedUpkind,
+      upkindnm: selectedUpkindOption ? selectedUpkindOption.label : '', // 사용자가 선택한 축종의 label 값
+      upkindcd: selectedUpkindOption ? selectedUpkindOption.apiCode : '', // 사용자가 선택한 축종의 apiCode 값
       kindnm: kind.trim(),
-      sexcd: selectedSex,
+      sexcd: selectedSexOption ? selectedSexOption.apiCode : '', // 사용자가 선택한 성별의 apiCode 값
       colorcd: selectedColors.join(','), // DB에 배열 저장이 안되면 콤마 구분 문자열로
-      neuteryn: selectedNeuter,
+      neuteryn: selectedNeuterOption ? selectedNeuterOption.apiCode : '', // 사용자가 선택한 중성화 여부의 apiCode 값
       specialmark: specialMark.trim(),
       missing_date: selectedMissingDate ? selectedMissingDate.toISOString().split('T')[0] : null,
       missing_location: missingLocation.trim(),

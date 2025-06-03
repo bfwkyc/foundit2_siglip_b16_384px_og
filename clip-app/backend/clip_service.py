@@ -92,6 +92,10 @@ class CLIPService:
             logger.error(f"Error loading CLIP model or sido_map: {e}")
             raise
 
+    def get_supabase_client(self):
+        """Supabase 클라이언트 인스턴스를 반환합니다."""
+        return self.supabase
+
     def _ensure_storage_bucket_exists(self):
         """Supabase Storage 버킷이 존재하는지 확인하고 없으면 생성 시도"""
         try:
