@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState /*, useEffect */ } from 'react';
 import ImageUpload from './ImageUpload';
 import './AnimalRegistrationCard.css'; // CSS 파일도 생성 예정
-import TextInput from './TextInput';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -332,12 +331,21 @@ const AnimalRegistrationCard = ({
                 onChange={(newValue) => {
                   setSelectedMissingDate(newValue);
                 }}
-                renderInput={(params) => <TextField {...params} fullWidth margin="dense" helperText="날짜 형식: YYYY/MM/DD" />}
+                slots={{ textField: TextField }}
+                slotProps={{
+                  textField: {
+                    fullWidth: true,
+                    margin: "dense",
+                    helperText: "날짜 형식: YYYY/MM/DD",
+                    sx: { backgroundColor: '#f5f5f5' }
+                  }
+                }}
                 inputFormat="yyyy/MM/dd"
                 mask="____/__/__"
                 PopperProps={{
-                    placement: 'bottom-start', // 캘린더가 아래에 나타나도록 설정
+                    placement: 'bottom-start',
                 }}
+                enableAccessibleFieldDOMStructure={false}
               />
             </LocalizationProvider>
           </div>
