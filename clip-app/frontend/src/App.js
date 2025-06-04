@@ -2,15 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { Routes, Route, useParams, useNavigate, useLocation } from 'react-router-dom'; // React Router DOM 추가
 import './App.css';
 import './DarkMode.css'; // 다크 모드 스타일시트 추가
-import ImageUpload from './components/ImageUpload';
-import TextInput from './components/TextInput';
 import ResultView from './components/ResultView';
 import PublicApiResultDetails from './components/PublicApiResultDetails'; // 상세 정보 컴포넌트 추가
 import Pagination from './components/Pagination'; // Pagination 컴포넌트 import 추가
 import Header from './components/Header'; // Header 컴포넌트 import 추가
 import MenuBar from './components/MenuBar'; // MenuBar 컴포넌트 import 추가
 import AnimalRegistrationCard from './components/AnimalRegistrationCard'; // 동물 등록 카드 컴포넌트 추가
-import { checkHealth, getModels, searchWithImageAndText, searchPublicAnimals, uploadUserImage } from './api'; // uploadUserImage 추가
+import { getModels, searchPublicAnimals, uploadUserImage } from './api'; // uploadUserImage 추가
 import rawSidoDataFromFile from './data/sidoCodes.json'; // 시/도 데이터 임포트
 
 // 상세 정보 페이지를 위한 래퍼 컴포넌트
@@ -83,11 +81,6 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
 function App() {
   const [selectedImage, setSelectedImage] = useState(null);
   const [imagePreviewForUpload, setImagePreviewForUpload] = useState(null);
-  const [textInput, setTextInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [serverStatus, setServerStatus] = useState(null);
-  const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState(null);
   const [searchResults, setSearchResults] = useState(null);
   const [processingTime, setProcessingTime] = useState(null);
   const [error, setError] = useState(null);
@@ -141,74 +134,32 @@ function App() {
   }, [selectedImage]);
 
   // 이미지 선택 및 업로드 핸들러
-  const handleImageSelectedForUpload = async (file) => {
+  const handleImageSelectedForUpload = (file) => {
     if (!file) {
       setSelectedImage(null);
+      setImagePreviewForUpload(null);
       setUploadedImageInfo(null);
       return;
     }
-    setSelectedImage(file); // 미리보기용으로 먼저 설정
-    setIsUploading(true);
-    setError(null); // 이전 에러 초기화
-    setUploadedImageInfo(null); // 이전 업로드 정보 초기화
-
-    try {
-      const response = await uploadUserImage(file);
-      // 응답 형식: {embedding: Array, user_image_id: string, message: string}
-      if (response && response.embedding && response.user_image_id) {
-        console.log('Type of response.embedding:', typeof response.embedding);
-        console.log('Is response.embedding an Array?', Array.isArray(response.embedding));
-        console.log('Content of response.embedding (first 10 elements):', response.embedding ? response.embedding.slice(0, 10) : 'null/undefined'); // 임베딩 전체 로깅은 길 수 있으므로 일부만
-
-        setUploadedImageInfo({
-          embedding: response.embedding,
-          userImageId: response.user_image_id
-        });
-        console.log('User image uploaded and embedding received:', response);
-
-        // 이미지 업로드 성공 시 공공 DB 검색을 자동으로 실행 (계획 5단계)
-        // TODO: 동물 정보 입력 후 저장 버튼 클릭 시 이 로직이 실행되도록 변경 필요
-        // 현재는 이미지 업로드 완료 시 즉시 실행되도록 임시로 추가
-        // handlePublicSearch(); // 임시 자동 실행 (나중에 저장 버튼 클릭 시로 이동) -> 단계 6.2 진행을 위해 주석 처리
-
-      } else {
-        // 응답은 성공했지만, 예상한 데이터가 없는 경우
-        console.error('업로드 응답 데이터가 유효하지 않습니다:', response);
-        setError('이미지 정보 처리 중 문제가 발생했습니다.');
-        setUploadedImageInfo(null); // 정보 초기화
-      }
-    } catch (err) {
-      console.error('이미지 업로드 실패:', err);
-      setError('이미지 업로드 중 오류가 발생했습니다. 다시 시도해주세요.');
-      setUploadedImageInfo(null); // 에러 시 정보 초기화
-    } finally {
-      setIsUploading(false);
-    }
+    setSelectedImage(file);
+    setUploadedImageInfo(null);
+    setError(null);
   };
-
-  // 초기 searchResults를 빈 배열로 설정하여, PublicDetailsWrapper 등에서 타입 에러 방지
-  // useEffect(() => {
-  //   setSearchResults(null);
-  // }, []); // 이 부분을 주석 처리
 
   // 서버 상태 및 모델 정보 로드
   useEffect(() => {
     const initializeApp = async () => {
       try {
-        // 서버 상태 확인
-        const statusData = await checkHealth();
-        setServerStatus(statusData);
-        
         // 사용 가능한 모델 목록 로드
         const modelsData = await getModels();
         // modelsData와 그 안의 속성들이 존재하는지 확인
         if (modelsData && modelsData.models && Array.isArray(modelsData.models) && modelsData.default) {
-          setModels(modelsData.models);
-          setSelectedModel(modelsData.default);
+          // Removed: setModels(modelsData.models);
+          // Removed: setSelectedModel(modelsData.default);
         } else {
           console.error('Invalid or incomplete models data received:', modelsData);
-          setModels([]); // 기본값으로 빈 배열 설정
-          setSelectedModel(null); // 기본값으로 null 설정
+          // Removed: setModels([]); // 기본값으로 빈 배열 설정
+          // Removed: setSelectedModel(null); // 기본값으로 null 설정
           // 사용자에게 알릴 수 있는 에러 상태 설정도 고려
           setError('모델 정보를 불러오는 데 실패했습니다.'); 
         }
@@ -422,8 +373,6 @@ function App() {
     setSelectedImage(null);
     setImagePreviewForUpload(null); // 이미지 미리보기 상태 초기화
     setUploadedImageInfo(null); // 업로드된 이미지 정보 초기화
-    setTextInput('');
-    setIsLoading(false);
     setSearchResults(null);
     setProcessingTime(null);
     setError(null);
@@ -434,9 +383,11 @@ function App() {
   };
 
   // OpenCV 앱으로 이동
+  /* // Removed
   const handleGotoOpenCV = () => {
     window.open('http://localhost:5001', '_blank');
   };
+  */
 
   const handleMatchThresholdChange = (e) => {
     const value = parseFloat(e.target.value);

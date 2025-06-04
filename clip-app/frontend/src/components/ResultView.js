@@ -46,10 +46,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
     happenplace = '정보 없음',  // 콘솔: happenplace
     kindnm = '알 수 없음',      // 콘솔: kindnm
     neuteryn = '정보 없음',     // 콘솔: neuteryn
-    noticeno = '정보 없음',     // 콘솔: noticeno
-    orgnm = '정보 없음',        // 콘솔: orgnm
-    popfile1 = null,           // 콘솔: popfile1 (공공 API 이미지 URL)
-    processstate = '정보 없음', // 콘솔: processstate
+    // noticeno, orgnm, popfile1, processstate were here
     sexcd = '정보 없음',        // 콘솔: sexcd
     specialmark = '정보 없음',  // 콘솔: specialmark
     upkindnm = '기타 동물',    // 콘솔: upkindnm
