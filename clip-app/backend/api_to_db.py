@@ -111,7 +111,7 @@ def process_animal_data(api_item):
         processed_data['happen_dt'] = api_item.get('happenDt')
         processed_data['happen_place'] = api_item.get('happenPlace')
         processed_data['kind_full_nm'] = api_item.get('kindFullNm', api_item.get('kindCd'))
-        processed_data['up_kind_cd'] = api_item.get('upkindCd')
+        processed_data['up_kind_cd'] = api_item.get('upKindCd')
         processed_data['up_kind_nm'] = api_item.get('upKindNm')
         processed_data['kind_cd'] = api_item.get('kindCd')
         processed_data['kind_nm'] = api_item.get('kindNm')
