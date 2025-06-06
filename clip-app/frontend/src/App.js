@@ -94,6 +94,8 @@ function App() {
   const [searchMode, setSearchMode] = useState('public');
   const [selectedSido, setSelectedSido] = useState('');
   const [sidoList, setSidoList] = useState([]);
+  const [animalTypes, setAnimalTypes] = useState([]); // 축종 목록
+  const [selectedAnimalType, setSelectedAnimalType] = useState(''); // 선택된 축종, '전체'는 ''
   const [isDarkMode, setIsDarkMode] = useState(
     window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
   );
@@ -183,6 +185,34 @@ function App() {
     setSidoList([{ value: '', label: '전체' }, ...processedSidoList]);
   }, []);
 
+  // 동물 축종 목록 로드
+  useEffect(() => {
+    const fetchAnimalTypes = async () => {
+      try {
+        const backendUrl = process.env.REACT_APP_BACKEND_URL;
+        if (!backendUrl) {
+            console.error("백엔드 URL이 설정되지 않았습니다.");
+            return;
+        }
+        // '/api/animal_types'는 백엔드에서 ['개', '고양이', '기타'] 같은 배열을 반환한다고 가정
+        const response = await fetch(`${backendUrl}/api/animal_types`);
+        if (!response.ok) {
+          throw new Error('축종 목록을 불러오는 데 실패했습니다.');
+        }
+        const data = await response.json();
+        // 프론트엔드에서 사용하기 좋은 객체 배열 형태로 가공
+        const processedAnimalTypes = data.map(type => ({ value: type, label: type }));
+        // '전체' 옵션을 맨 앞에 추가
+        setAnimalTypes([{ value: '', label: '전체' }, ...processedAnimalTypes]);
+      } catch (err) {
+        console.error('축종 목록을 가져오는 중 오류 발생:', err);
+        // 사용자에게 보여줄 에러 메시지 상태를 설정할 수 있습니다.
+        // setPublicSearchError('축종 목록을 불러올 수 없습니다.');
+      }
+    };
+    fetchAnimalTypes();
+  }, []);
+
   // 다크 모드 감지
   useEffect(() => {
     const darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -226,11 +256,12 @@ function App() {
     try {
       console.log('공공 DB 검색 호출:', {
         sido: selectedSido,
+        animal_type: selectedAnimalType,
         threshold: matchThreshold,
         // 임베딩 데이터는 너무 길 수 있으므로 직접 로깅하지 않음
       });
       // uploadedImageInfo 객체 전체가 아닌 .embedding 필드만 전달
-      const rawResults = await searchPublicAnimals(uploadedImageInfo.embedding, selectedSido, matchThreshold);
+      const rawResults = await searchPublicAnimals(uploadedImageInfo.embedding, selectedSido, matchThreshold, selectedAnimalType);
       console.log('Raw public API search results from backend:', rawResults); // 백엔드 원본 결과 로깅 추가
 
       if (rawResults && rawResults.results && Array.isArray(rawResults.results)) {
@@ -379,6 +410,7 @@ function App() {
     setPublicSearchError(null);
     setMatchThreshold(0.1);
     setSelectedSido('');
+    setSelectedAnimalType(''); // 축종 필터 초기화 추가
     setCurrentPage(1);
   };
 
@@ -525,6 +557,37 @@ function App() {
                         } : {}}
                       >
                         {sido.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="param-input">
+                  <label htmlFor="animal_type">축종 선택:</label>
+                  <select
+                    id="animal_type"
+                    name="animal_type"
+                    value={selectedAnimalType}
+                    onChange={(e) => setSelectedAnimalType(e.target.value)}
+                    disabled={isPublicSearchLoading}
+                    style={isDarkMode ? {
+                      backgroundColor: '#2c2c2c', 
+                      color: '#e0e0e0',
+                      border: '1px solid #444',
+                      borderRadius: '4px',
+                      padding: '8px 12px'
+                    } : {}}
+                    className="animal-type-select" // 일관성을 위해 sido-select와 같은 클래스 사용 가능
+                  >
+                    {animalTypes.map(type => (
+                      <option 
+                        key={type.value} 
+                        value={type.value}
+                        style={isDarkMode ? {
+                          backgroundColor: '#2c2c2c',
+                          color: '#e0e0e0'
+                        } : {}}
+                      >
+                        {type.label}
                       </option>
                     ))}
                   </select>
