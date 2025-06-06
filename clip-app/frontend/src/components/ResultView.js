@@ -442,7 +442,7 @@ const ResultView = ({ results, processingTime, searchType = 'local' }) => {
   
   const resultTitle = searchType === 'public' 
     ? "공공 API 유기동물 검색 결과"
-    : "나의 반려동물 찾기 결과";
+    : "실종 동물 찾기 결과";
 
   return (
     <div className="results-container">
