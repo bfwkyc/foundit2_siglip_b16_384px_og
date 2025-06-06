@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useRef } from 'react';
 import './ImageUpload.css';
 
 /**
@@ -6,18 +6,12 @@ import './ImageUpload.css';
  * @param {Object} props - 컴포넌트 props
  * @param {Function} props.onImageSelected - 이미지 선택 시 호출될 콜백
  * @param {boolean} props.isLoading - 로딩 중 여부
- * @param {string | null} props.initialPreviewUrl - 부모로부터 전달받는 초기 미리보기 URL
+ * @param {string | null} props.initialPreviewUrl - 부모로부터 전달받는 미리보기 URL
  * @returns {JSX.Element} 이미지 업로드 컴포넌트
  */
 const ImageUpload = ({ onImageSelected, isLoading, initialPreviewUrl }) => {
-  const [dragActive, setDragActive] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState(null);
+  const [dragActive, setDragActive] = React.useState(false);
   const fileInputRef = useRef(null);
-
-  // initialPreviewUrl prop이 변경되면 내부 previewUrl 상태 업데이트
-  useEffect(() => {
-    setPreviewUrl(initialPreviewUrl);
-  }, [initialPreviewUrl]);
 
   /**
    * 드래그 이벤트 처리
@@ -71,20 +65,10 @@ const ImageUpload = ({ onImageSelected, isLoading, initialPreviewUrl }) => {
       return;
     }
     
-    // App.js의 selectedImage를 업데이트하면 App.js의 useEffect가 imagePreviewForUpload를 업데이트하고,
-    // 그것이 initialPreviewUrl prop을 통해 이 컴포넌트의 useEffect를 트리거하여 previewUrl을 설정합니다.
-    // 따라서 여기서 setPreviewUrl을 직접 호출할 필요가 없을 수도 있지만,
-    // 사용자가 파일을 선택했을 때 즉각적인 UI 피드백을 위해 남겨두는 것이 좋습니다.
-    // FileReader는 비동기이므로, 즉시 URL.createObjectURL을 사용하거나, FileReader 완료 후 설정합니다.
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPreviewUrl(reader.result); // 파일 선택 즉시 로컬 미리보기 업데이트 (Base64)
-    };
-    reader.readAsDataURL(file);
-    
     // 부모 컴포넌트에 파일 전달 (File 객체)
+    // 상태 관리는 전적으로 부모(App.js)에게 위임합니다.
     if (onImageSelected) {
-      onImageSelected(file); // App.js의 selectedImage 상태 업데이트 -> App.js의 useEffect 트리거
+      onImageSelected(file);
     }
   };
 
@@ -99,9 +83,8 @@ const ImageUpload = ({ onImageSelected, isLoading, initialPreviewUrl }) => {
    * 이미지 리셋 처리
    */
   const handleReset = () => {
-    // setPreviewUrl(null); // 이 로직은 initialPreviewUrl prop을 통해 관리됨
     if (onImageSelected) {
-      onImageSelected(null); // App.js의 selectedImage를 null로 -> App.js의 useEffect가 initialPreviewUrl을 null로 만들고 -> 이 컴포넌트의 useEffect가 previewUrl을 null로 만듬
+      onImageSelected(null); // 부모의 상태를 null로 업데이트하도록 요청
     }
     if (fileInputRef.current) {
       fileInputRef.current.value = null; // 파일 입력 필드 자체의 값도 초기화
@@ -111,21 +94,21 @@ const ImageUpload = ({ onImageSelected, isLoading, initialPreviewUrl }) => {
   return (
     <div className="image-upload-container">
       <div
-        className={`image-upload-area ${dragActive ? 'drag-active' : ''} ${previewUrl ? 'has-preview' : ''}`}
+        className={`image-upload-area ${dragActive ? 'drag-active' : ''} ${initialPreviewUrl ? 'has-preview' : ''}`}
         onDragEnter={handleDrag}
         onDragLeave={handleDrag}
         onDragOver={handleDrag}
         onDrop={handleDrop}
-        onClick={previewUrl ? undefined : handleButtonClick}
+        onClick={initialPreviewUrl ? undefined : handleButtonClick}
       >
         {isLoading ? (
           <div className="loading-indicator">
             <div className="spinner"></div>
             <p>처리 중...</p>
           </div>
-        ) : previewUrl ? (
+        ) : initialPreviewUrl ? (
           <div className="image-preview">
-            <img src={previewUrl} alt="Preview" />
+            <img src={initialPreviewUrl} alt="Preview" />
             <button className="reset-button" onClick={handleReset}>
               초기화
             </button>
