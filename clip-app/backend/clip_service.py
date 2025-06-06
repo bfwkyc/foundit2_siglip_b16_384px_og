@@ -299,7 +299,7 @@ class CLIPService:
             return []
 
     def search_api_animals(self, query_embedding: np.ndarray, match_threshold: float = 0.1,
-                           match_count: int = None, sido_org_cd: str = None) -> List[Dict]:
+                           match_count: int = None, sido_org_cd: str = None, animal_type: str = None) -> List[Dict]:
         """
         공공 API 동물 데이터 테이블에서 유사도 검색을 수행합니다.
         Supabase RPC 함수 'match_api_animal_data_siglip_b_16_384px'를 호출합니다.
@@ -309,6 +309,7 @@ class CLIPService:
             match_threshold: 유사도 임계값.
             match_count: 반환할 최대 결과 수.
             sido_org_cd: 검색할 시/도 orgCd (공공데이터 포털 기준). None이면 전체 검색.
+            animal_type: 검색할 축종 (예: '개', '고양이'). None이면 전체 검색.
 
         Returns:
             검색된 동물 정보 리스트. 각 항목은 딕셔너리 형태.
@@ -350,7 +351,8 @@ class CLIPService:
             'match_threshold': float(match_threshold),  # 유사도 임계값
             'match_count': int(match_count) if match_count is not None else 30, # 결과 수 (기본값 30)
             'p_org_name_prefix': sido_org_cd, # 시/도 이름 접두사 (None일 수 있음)
-            'embedding_dim': 768 # 모델 임베딩 차원 (SigLIP B/16 @384px)
+            'embedding_dim': 768, # 모델 임베딩 차원 (SigLIP B/16 @384px)
+            'p_animal_type': animal_type # 축종 파라미터 추가
         }
 
         logger.info(f"Calling RPC function '{rpc_function_name}' with params: {list(params.keys())}")
@@ -404,7 +406,8 @@ class CLIPService:
             return []
 
     def search_public_api_by_embedding(self, query_embedding: List[float], 
-                                     sido_code: Optional[str] = None, 
+                                     sido_code: Optional[str] = None,
+                                     animal_type: Optional[str] = None, # animal_type 파라미터 추가
                                      match_threshold: float = 0.1, 
                                      match_count: int = 30,
                                      embedding_dim: int = 768) -> Tuple[List[Dict], Dict]: # 반환 타입 명시
@@ -413,7 +416,7 @@ class CLIPService:
         내부적으로 search_api_animals를 호출합니다.
         """
         start_time = time.time() # 코드 추가: 시작 시간 기록
-        logger.info(f"search_public_api_by_embedding called with sido_code: {sido_code}, threshold: {match_threshold}, count: {match_count}")
+        logger.info(f"search_public_api_by_embedding called with sido_code: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, count: {match_count}")
 
         # sido_code (예: "6110000")를 sido_org_nm_prefix (예: "서울특별시")로 변환 로직 추가 필요
         # 현재는 sido_code가 RPC 함수가 기대하는 orgnm prefix라고 가정.
@@ -434,13 +437,13 @@ class CLIPService:
              # 현재 SQL 함수는 orgnm의 prefix를 기대하므로, 매핑되지 않으면 None으로 하는 것이 안전.
              actual_sido_org_cd_for_rpc = None # 또는 sido_code 원본을 넘길지 결정 필요
 
-        # query_embedding이 이미 Python 리스트라고 가정 (app.py에서 타입 검증 및 변환 완료)
         # search_api_animals 함수는 numpy 배열 또는 리스트를 처리할 수 있도록 수정됨
         results = self.search_api_animals(
             query_embedding=np.array(query_embedding), # search_api_animals는 np.array를 받을 수 있음
             match_threshold=match_threshold,
             match_count=match_count,
-            sido_org_cd=actual_sido_org_cd_for_rpc # 변환된 시/도 이름 prefix 또는 원본 sido_code (또는 None)
+            sido_org_cd=actual_sido_org_cd_for_rpc, # 변환된 시/도 이름 prefix 또는 원본 sido_code (또는 None)
+            animal_type=animal_type # animal_type 전달
         )
         
         processing_time_ms = (time.time() - start_time) * 1000 # 코드 추가: 처리 시간 계산
@@ -448,6 +451,7 @@ class CLIPService:
 
         query_info = {
             'sido_code_sent': sido_code,
+            'animal_type_sent': animal_type, # query_info에 추가
             'sido_org_cd_used_for_rpc': actual_sido_org_cd_for_rpc,
             'match_threshold': match_threshold,
             'match_count': match_count,

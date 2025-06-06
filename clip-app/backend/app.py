@@ -278,6 +278,7 @@ def search_public_animals():
 
     query_embedding = data.get('embedding')
     sido_code = data.get('sido')  # 프론트엔드에서 'sido'로 보냄
+    animal_type = data.get('animal_type') # '축종' 필터 파라미터 추가
     match_threshold = data.get('match_threshold', 0.1) # 기본값 설정
     match_count = data.get('match_count', 30) # match_count 추가
 
@@ -305,7 +306,7 @@ def search_public_animals():
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
     # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
 
-    logger.info(f"Searching public animals with embedding, sido: {sido_code}, threshold: {match_threshold}")
+    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}")
 
     try:
         # CLIPService를 통해 Supabase RPC 함수 호출 (임베딩 직접 전달)
@@ -314,6 +315,7 @@ def search_public_animals():
         results, query_info = clip_service.search_public_api_by_embedding(
             query_embedding=query_embedding,
             sido_code=sido_code,
+            animal_type=animal_type, # animal_type 파라미터 전달
             match_threshold=match_threshold,
             match_count=match_count
             # embedding_dim=embedding_dim # RPC 함수 시그니처에 따라 필요시 전달
@@ -578,26 +580,30 @@ def save_animal_metadata():
 @app.route('/api/animal_types', methods=['GET'])
 def get_animal_types():
     try:
-        response = supabase.table('api_animal_data_siglip_b_16_384px').select('kind_cd').execute()
+        # clip_service의 Supabase 클라이언트를 사용하여 'upkindnm' 컬럼 조회
+        response = clip_service.supabase.table('api_animal_data_siglip_b_16_384px').select('upkindnm').execute()
         
         if not response.data:
             return jsonify([])
 
-        # 중복 제거 및 대괄호 제거
-        animal_types = set(item['kind_cd'] for item in response.data if item.get('kind_cd'))
-        cleaned_animal_types = sorted([re.sub(r'[\[\]]', '', s) for s in animal_types])
+        # 중복 제거
+        animal_types = set(item['upkindnm'] for item in response.data if item.get('upkindnm'))
+        # '기타'를 맨 뒤로 보내기 위한 정렬 (선택적)
+        sorted_animal_types = sorted(list(animal_types), key=lambda x: (x == '기타', x))
 
-        return jsonify(cleaned_animal_types)
+        return jsonify(sorted_animal_types)
     except Exception as e:
-        print(f"Error fetching animal types: {e}")
+        logger.error(f"Error fetching animal types: {e}")
+        logger.error(traceback.format_exc()) # 디버깅을 위한 상세 트레이스백 로깅
         return jsonify({"error": "Failed to fetch animal types"}), 500
 
 @app.route('/api/sigungu', methods=['GET'])
 def get_sigungu():
     sido = request.args.get('sido')
     # ... existing code ...
+
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5002))
+    port = int(os.environ.get('PORT', 7000))
     # 서버 실행
     logger.info(f"CLIP API 서버 시작 (포트 {port})")
     logger.info(f"모델: google/siglip-base-patch16-384, 디바이스: {clip_service.device}")
