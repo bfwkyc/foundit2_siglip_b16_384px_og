@@ -204,7 +204,7 @@ const AnimalRegistrationCard = ({
   return (
     <div className={`animal-registration-card ${isExpanded ? 'expanded' : ''}`}>
       <div className="card-header" onClick={toggleExpand}> {/* App.js에서 전달받은 toggleExpand 함수 사용 */}
-        <h3>동물 정보 등록</h3>
+        <h3>실종 동물 등록</h3>
         <button className="expand-button">
           {isExpanded ? '접기' : '펼치기'}
         </button>
