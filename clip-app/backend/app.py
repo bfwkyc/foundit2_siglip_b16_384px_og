@@ -16,6 +16,7 @@ from urllib.parse import unquote
 import hashlib
 import uuid
 from io import BytesIO
+import re
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -574,6 +575,27 @@ def save_animal_metadata():
         logger.error(traceback.format_exc())
         return jsonify({'error': f'메타데이터 저장 중 서버 오류 발생: {str(e)}'}), 500
 
+@app.route('/api/animal_types', methods=['GET'])
+def get_animal_types():
+    try:
+        response = supabase.table('api_animal_data_siglip_b_16_384px').select('kind_cd').execute()
+        
+        if not response.data:
+            return jsonify([])
+
+        # 중복 제거 및 대괄호 제거
+        animal_types = set(item['kind_cd'] for item in response.data if item.get('kind_cd'))
+        cleaned_animal_types = sorted([re.sub(r'[\[\]]', '', s) for s in animal_types])
+
+        return jsonify(cleaned_animal_types)
+    except Exception as e:
+        print(f"Error fetching animal types: {e}")
+        return jsonify({"error": "Failed to fetch animal types"}), 500
+
+@app.route('/api/sigungu', methods=['GET'])
+def get_sigungu():
+    sido = request.args.get('sido')
+    # ... existing code ...
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5002))
     # 서버 실행
