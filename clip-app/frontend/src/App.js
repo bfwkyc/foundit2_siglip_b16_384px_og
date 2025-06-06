@@ -592,6 +592,7 @@ function App() {
                     ))}
                   </select>
                 </div>
+                {/*
                 <div className="param-input">
                   <label htmlFor="matchThreshold">유사도 임계값 (0.0 ~ 1.0):</label>
                   <input
@@ -607,11 +608,13 @@ function App() {
                     disabled={isPublicSearchLoading}
                   />
                 </div>
+                */}
               </div>
               <button
                 className="search-button"
                 onClick={handlePublicSearch}
                 disabled={isPublicSearchLoading || !uploadedImageInfo}
+                style={{ marginTop: '10px' }}
               >
                 공공 DB에서 유기동물 찾기
               </button>
@@ -631,7 +634,7 @@ function App() {
               <section className="results-section" ref={resultsContainerRef}>
                 <div className="results-header">
                   <h3>검색 결과 ({searchResults.length}개)</h3>
-                  {processingTime && <p className="processing-time">처리 시간: {processingTime.toFixed(2)}초</p>}
+                  {/* {processingTime && <p className="processing-time">처리 시간: {processingTime.toFixed(2)}초</p>} */}
                 </div>
                 <ResultView results={currentItems} searchMode={searchMode} processingTime={processingTime} />
                 {totalPages > 1 && (

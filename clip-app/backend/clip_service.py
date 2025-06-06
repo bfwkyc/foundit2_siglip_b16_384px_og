@@ -409,13 +409,13 @@ class CLIPService:
                                      sido_code: Optional[str] = None,
                                      animal_type: Optional[str] = None, # animal_type 파라미터 추가
                                      match_threshold: float = 0.1, 
-                                     match_count: int = 30,
+                                     match_count: int = 10000,
                                      embedding_dim: int = 768) -> Tuple[List[Dict], Dict]: # 반환 타입 명시
         """
         사용자 이미지 임베딩을 기반으로 공공 API 데이터에서 유사 동물 검색.
         내부적으로 search_api_animals를 호출합니다.
         """
-        start_time = time.time() # 코드 추가: 시작 시간 기록
+        start_time = time.perf_counter()
         logger.info(f"search_public_api_by_embedding called with sido_code: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, count: {match_count}")
 
         # sido_code (예: "6110000")를 sido_org_nm_prefix (예: "서울특별시")로 변환 로직 추가 필요
@@ -446,7 +446,7 @@ class CLIPService:
             animal_type=animal_type # animal_type 전달
         )
         
-        processing_time_ms = (time.time() - start_time) * 1000 # 코드 추가: 처리 시간 계산
+        processing_time_ms = (time.perf_counter() - start_time) * 1000 # 코드 추가: 처리 시간 계산
         logger.info(f"search_public_api_by_embedding completed. Found {len(results)} results. Processing time: {processing_time_ms:.2f} ms")
 
         query_info = {
