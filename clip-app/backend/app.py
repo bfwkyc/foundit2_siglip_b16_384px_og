@@ -280,7 +280,7 @@ def search_public_animals():
     sido_code = data.get('sido')  # 프론트엔드에서 'sido'로 보냄
     animal_type = data.get('animal_type') # '축종' 필터 파라미터 추가
     match_threshold = data.get('match_threshold', 0.1) # 기본값 설정
-    match_count = data.get('match_count', 30) # match_count 추가
+    match_count = data.get('match_count', 10000) # match_count 기본값을 10000으로 수정
 
     # query_embedding 타입 확인 및 검증 강화
     if not isinstance(query_embedding, list):

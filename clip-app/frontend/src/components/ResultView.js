@@ -448,11 +448,11 @@ const ResultView = ({ results, processingTime, searchType = 'local' }) => {
     <div className="results-container">
       <div className="results-header">
         <h2>{resultTitle}</h2>
-        {processingTime !== null && (
+        {/* {processingTime !== null && (
           <p className="processing-time">
             처리 시간: {processingTime.toFixed(2)} ms
           </p>
-        )}
+        )} */}
       </div>
       <div className="results-grid">
         {results.map((result, index) => (
