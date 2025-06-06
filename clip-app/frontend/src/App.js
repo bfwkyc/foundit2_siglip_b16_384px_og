@@ -102,7 +102,7 @@ function App() {
   const [currentPage, setCurrentPage] = useState(1);
   const resultsContainerRef = useRef(null);
 
-  // 동물 정보 등록 카드 확장 상태 추가
+  // 실종 동물 등록 카드 확장 상태 추가
   const [isRegistrationCardExpanded, setIsRegistrationCardExpanded] = useState(true); // 기본값은 펼쳐진 상태로 설정
 
   // 성공/에러 메시지 상태 추가 (동물 등록용)
@@ -440,7 +440,7 @@ function App() {
     }
   };
 
-  // 동물 정보 등록 카드 확장 상태 토글 함수
+  // 실종 동물 등록 카드 확장 상태 토글 함수
   const toggleRegistrationCard = () => {
     setIsRegistrationCardExpanded(!isRegistrationCardExpanded);
   };
