@@ -18,8 +18,11 @@
 .env.test.local # 테스트 환경 변수 파일 무시
 .env.production.local # 프로덕션 환경 변수 파일 무시
 
+<<<<<<< HEAD
 clip-app/frontend/.env # 프론트엔드 환경 변수 파일 무시
 
+=======
+>>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -27,7 +30,11 @@ yarn-error.log*
 # Python backend  # Python 백엔드 가상 환경 폴더
 clip-app/backend/venv/
 clip-app/backend/.venv/
+<<<<<<< HEAD
 clip-app/backend/.env
+=======
+clip-app/backend/.env # 백엔드 환경 변수 파일 무시
+>>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 clip-app/backend/__pycache__/
 clip-app/backend/*.pyc
 clip-app/dogenv/
@@ -38,6 +45,9 @@ __pycache__/
 
 # Ignore Cursor directory # Cursor 관련 디렉토리 무시
 .cursor/
+<<<<<<< HEAD
 
 # Ignore capstone project main folder
 capstone-project-main/
+=======
+>>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
