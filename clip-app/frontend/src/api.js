@@ -108,6 +108,7 @@ export const getResultDetails = async (resultId) => {
 };
 
 // 공공 DB에서 유기동물 검색
+<<<<<<< HEAD
 export const searchPublicAnimals = async (embedding, sido, threshold, animalType) => {
   // const formData = new FormData(); // FormData를 사용하지 않음
   // formData.append('image', imageFile); // 이미지 파일 대신 임베딩 직접 전송
@@ -134,6 +135,22 @@ export const searchPublicAnimals = async (embedding, sido, threshold, animalType
       headers: {
         // 'Content-Type': 'multipart/form-data', // Content-Type을 application/json으로 변경 (백엔드 설정에 따라 다를 수 있음)
         'Content-Type': 'application/json', 
+=======
+export const searchPublicAnimals = async (imageFile, sido, threshold) => {
+  const formData = new FormData();
+  formData.append('image', imageFile);
+  if (sido) {
+    formData.append('sido', sido);
+  }
+  if (threshold !== undefined && threshold !== null) {
+    formData.append('match_threshold', threshold);
+  }
+
+  try {
+    const response = await axios.post(`${process.env.REACT_APP_BACKEND_URL}/api/search_public_animals`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+>>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
         'ngrok-skip-browser-warning': 'true' 
       },
     });
@@ -153,6 +170,7 @@ export const searchPublicAnimals = async (embedding, sido, threshold, animalType
   }
 };
 
+<<<<<<< HEAD
 // 사용자 이미지 업로드 및 임베딩/ID 반환
 export const uploadUserImage = async (imageFileOrFormData) => {
   console.log("uploadUserImage 호출", { imageFileOrFormData });
@@ -205,6 +223,8 @@ export const uploadUserImage = async (imageFileOrFormData) => {
   }
 };
 
+=======
+>>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 // 모델 목록 가져오기
 // ... existing code ...
 
