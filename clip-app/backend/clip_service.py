@@ -14,11 +14,8 @@ import mimetypes
 from urllib.parse import quote
 import uuid
 import json
-<<<<<<< HEAD
 import traceback
 import time
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -79,14 +76,11 @@ class CLIPService:
             self.processor = AutoProcessor.from_pretrained(model_name) # CLIPProcessor -> AutoProcessor
             self.model.eval()  # 평가 모드로 설정
             logger.info("CLIP model and processor loaded successfully.")
-<<<<<<< HEAD
             
             # Supabase 클라이언트를 인스턴스 변수로 할당
             self.supabase = supabase
             self.storage_client = storage_client
 
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
             # Storage 버킷 존재 확인 또는 생성 (선택적)
             self._ensure_storage_bucket_exists()
             self.sido_map = load_sido_map() # 시/도 매핑 정보 로드
@@ -98,33 +92,22 @@ class CLIPService:
             logger.error(f"Error loading CLIP model or sido_map: {e}")
             raise
 
-<<<<<<< HEAD
     def get_supabase_client(self):
         """Supabase 클라이언트 인스턴스를 반환합니다."""
         return self.supabase
 
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     def _ensure_storage_bucket_exists(self):
         """Supabase Storage 버킷이 존재하는지 확인하고 없으면 생성 시도"""
         try:
             # supabase-py v2 방식: list_buckets() 사용
-<<<<<<< HEAD
             buckets = self.storage_client.storage.list_buckets()
-=======
-            buckets = storage_client.storage.list_buckets()
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
             bucket_exists = any(bucket.name == STORAGE_BUCKET_NAME for bucket in buckets)
 
             if not bucket_exists:
                 logger.warning(f"Storage bucket '{STORAGE_BUCKET_NAME}' not found. Attempting to create.")
                 # 버킷 생성 (public 인자 제거 - 대시보드에서 설정 가정)
                 # storage_client.storage.create_bucket(id=STORAGE_BUCKET_NAME, public=True)
-<<<<<<< HEAD
                 self.storage_client.storage.create_bucket(id=STORAGE_BUCKET_NAME)
-=======
-                storage_client.storage.create_bucket(id=STORAGE_BUCKET_NAME)
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
                 logger.info(f"Storage bucket '{STORAGE_BUCKET_NAME}' created successfully. Ensure it is set to Public in the dashboard.")
             else:
                 logger.info(f"Storage bucket '{STORAGE_BUCKET_NAME}' found.")
@@ -168,22 +151,14 @@ class CLIPService:
 
             # 파일 업로드
             with open(image_path, 'rb') as f:
-<<<<<<< HEAD
                  self.storage_client.storage.from_(STORAGE_BUCKET_NAME).upload(
-=======
-                 storage_client.storage.from_(STORAGE_BUCKET_NAME).upload(
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
                      path=destination_path,
                      file=f,
                      file_options={"content-type": content_type, "upsert": "true"} # 덮어쓰기 허용 유지
                  )
 
             # 공개 URL 생성
-<<<<<<< HEAD
             public_url = self.storage_client.storage.from_(STORAGE_BUCKET_NAME).get_public_url(destination_path)
-=======
-            public_url = storage_client.storage.from_(STORAGE_BUCKET_NAME).get_public_url(destination_path)
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
             logger.info(f"Image uploaded successfully: {image_path} -> {public_url}")
             return public_url
@@ -275,11 +250,7 @@ class CLIPService:
         data = {k: v for k, v in data.items() if v is not None}
         
         try:
-<<<<<<< HEAD
             response = self.supabase.table("pet_embeddings").insert(data).execute()
-=======
-            response = supabase.table("pet_embeddings").insert(data).execute()
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
             if hasattr(response, 'data') and response.data:
                 return response.data
             elif hasattr(response, 'error') and response.error:
@@ -301,11 +272,7 @@ class CLIPService:
         try:
             # 로컬 DB 검색 (pet_embeddings 테이블, match_pets RPC 함수)
             # logger.info(f"Searching similar pets with threshold: {match_threshold}, count: {match_count}, embedding shape: {query_embedding.shape}")
-<<<<<<< HEAD
             response = self.supabase.rpc(
-=======
-            response = supabase.rpc(
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
                 "match_pets", 
                 {
                     "query_embedding": query_embedding.tolist(),
@@ -332,7 +299,6 @@ class CLIPService:
             return []
 
     def search_api_animals(self, query_embedding: np.ndarray, match_threshold: float = 0.1,
-<<<<<<< HEAD
                            match_count: int = None, sido_org_cd: str = None, animal_type: str = None) -> List[Dict]:
         """
         공공 API 동물 데이터 테이블에서 유사도 검색을 수행합니다.
@@ -500,97 +466,6 @@ class CLIPService:
         """ID를 사용하여 Supabase에서 특정 임베딩의 상세 정보 조회 (image_url 포함)"""
         try:
             response = self.supabase.table("pet_embeddings") \
-=======
-                           match_count: int = None, sido_org_cd: str = None) -> List[Dict]:
-        """Supabase에서 공공 API 데이터 기반 유사 동물 검색 (새로운 768차원 모델 및 RPC 사용)"""
-        
-        if query_embedding is None:
-            logger.error("Query embedding is None for API search, cannot proceed.")
-            return []
-
-        # 입력 임베딩 차원 로깅 및 확인
-        embedding_dim = query_embedding.shape[0]
-        logger.info(f"search_api_animals called with embedding_dim: {embedding_dim}, match_threshold: {match_threshold}, match_count: {match_count}, sido_org_cd: {sido_org_cd}")
-
-        if embedding_dim != 768:
-            logger.error(f"Incorrect embedding dimension for 'match_api_animal_data_openai'. Expected 768, got {embedding_dim}. Aborting search.")
-            # PGRST202와 유사한 오류 메시지를 명시적으로 로깅 (실제 RPC 오류는 아님)
-            logger.error("Simulated PGRST202: The provided vector has an incorrect number of dimensions. Expected 768 dimensions.")
-            return []
-
-        params = {
-            "query_embedding": query_embedding.tolist(),
-            "match_threshold": match_threshold,
-        }
-        # match_count는 None이 아닐 경우에만 params에 추가
-        if match_count is not None:
-            params["match_count"] = match_count
-        else: # 기본값 설정 (예: 10) - Supabase 함수 기본값에 의존할 수도 있음
-            params["match_count"] = 10 # 또는 함수에서 정의된 기본값 사용
-            logger.info(f"match_count is None, using default value: {params['match_count']}")
-
-
-        # 시/도 코드 매핑 및 p_org_name_prefix 파라미터 설정
-        p_org_name_prefix_value = None
-        if sido_org_cd:
-            if self.sido_map:
-                p_org_name_prefix_value = self.sido_map.get(str(sido_org_cd)) # sido_org_cd를 문자열로 조회
-                if p_org_name_prefix_value:
-                    params["p_org_name_prefix"] = p_org_name_prefix_value
-                    logger.info(f"Mapped sido_org_cd '{sido_org_cd}' to p_org_name_prefix '{p_org_name_prefix_value}'.")
-                else:
-                    logger.warning(f"Failed to map sido_org_cd '{sido_org_cd}' to a known org_name_prefix. Searching without sido filter.")
-            else:
-                logger.warning("Sido map is not loaded or empty. Cannot apply sido_org_cd filter.")
-        else:
-            logger.info("sido_org_cd not provided. Searching without sido filter.")
-            # p_org_name_prefix를 명시적으로 None으로 전달하거나 파라미터에서 제외 (함수 정의에 따라 다름)
-            # 여기서는 params에 추가하지 않아 함수 기본값(모든 지역)을 사용하도록 함
-            # params["p_org_name_prefix"] = None # 필요 시 명시적 None 전달
-
-        try:
-            # 대상 RPC 함수 이름 변경
-            rpc_function_name = "match_api_animal_data_siglip_b_16_384px"
-            logger.info(f"Calling Supabase RPC function '{rpc_function_name}' with params: "
-                        f"match_threshold={params['match_threshold']}, "
-                        f"match_count={params['match_count']}, "
-                        f"p_org_name_prefix='{params.get('p_org_name_prefix', 'N/A')}', "
-                        f"embedding_dim={embedding_dim}")
-
-            response = supabase.rpc(rpc_function_name, params).execute()
-
-            if hasattr(response, 'data') and response.data:
-                logger.info(f"Supabase RPC '{rpc_function_name}' call successful. Found {len(response.data)} animals from public API data.")
-                # 데이터 후처리 (예: 'id' 필드 통일)
-                for item in response.data:
-                    # 공공 API 데이터의 경우 'desertionNo'를 'id'로 사용 가능
-                    if 'id' not in item and 'desertionNo' in item:
-                        item['id'] = str(item['desertionNo']) # desertionNo는 문자열로 통일
-                    if 'similarity' not in item and 'similarity_score' in item: # RPC 함수 반환 필드명 확인 필요
-                         item['similarity'] = item['similarity_score']
-
-                return response.data
-            elif hasattr(response, 'error') and response.error:
-                error_details = response.error
-                # PGRST202 (잘못된 차원) 오류를 명시적으로 확인하고 로깅
-                if "PGRST202" in str(error_details) and "different vector dimensions" in str(error_details).lower():
-                     logger.error(f"Supabase RPC '{rpc_function_name}' call failed with PGRST202: Different vector dimensions. "
-                                  f"Client-side check passed (dim={embedding_dim}), but server rejected. Error: {error_details}")
-                else:
-                    logger.error(f"Error calling Supabase RPC '{rpc_function_name}': {error_details}")
-                return []
-            else:
-                logger.warning(f"No data or error in Supabase RPC '{rpc_function_name}' response. Returning empty list.")
-                return []
-        except Exception as e:
-            logger.error(f"Exception during Supabase RPC '{rpc_function_name}' call: {e}", exc_info=True) # 스택 트레이스 포함
-            return []
-
-    def get_embedding_details_by_id(self, result_id: int) -> Optional[Dict]:
-        """ID를 사용하여 Supabase에서 특정 임베딩의 상세 정보 조회 (image_url 포함)"""
-        try:
-            response = supabase.table("pet_embeddings") \
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
                 .select("id, image_url, breed, color, features, source, age_group, animal_type, original_path") \
                 .eq("id", result_id) \
                 .limit(1) \
@@ -655,7 +530,6 @@ class CLIPService:
 # 단일 인스턴스 생성
 clip_service = CLIPService()
 
-<<<<<<< HEAD
 # Numpy 배열을 JSON으로 직렬화하기 위한 커스텀 인코더
 class NumpyArrayEncoder(json.JSONEncoder):
     def default(self, obj):
@@ -663,6 +537,4 @@ class NumpyArrayEncoder(json.JSONEncoder):
             return obj.tolist()
         return json.JSONEncoder.default(self, obj)
 
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 logger.info(f"모델: {clip_service.model.__class__.__name__}, 디바이스: {clip_service.device}")
