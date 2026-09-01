@@ -91,6 +91,7 @@ function App() {
   const [isPublicSearchLoading, setIsPublicSearchLoading] = useState(false);
   const [publicSearchError, setPublicSearchError] = useState(null);
   const [matchThreshold, setMatchThreshold] = useState(0.1);
+  const [matchThresholdInput, setMatchThresholdInput] = useState('0.1');
   const [searchMode, setSearchMode] = useState('public');
   const [selectedSido, setSelectedSido] = useState('');
   const [sidoList, setSidoList] = useState([]);
@@ -409,6 +410,7 @@ function App() {
     setError(null);
     setPublicSearchError(null);
     setMatchThreshold(0.1);
+    setMatchThresholdInput('0.1');
     setSelectedSido('');
     setSelectedAnimalType(''); // 축종 필터 초기화 추가
     setCurrentPage(1);
@@ -422,21 +424,27 @@ function App() {
   */
 
   const handleMatchThresholdChange = (e) => {
-    const value = parseFloat(e.target.value);
-    if (value >= 0.0 && value <= 1.0) {
-      setMatchThreshold(value);
-    } else if (e.target.value === '') {
-      setMatchThreshold(''); // 사용자가 입력을 지울 수 있도록 허용
+    const { value } = e.target;
+    setMatchThresholdInput(value);
+
+    if (value === '') {
+      return; // 사용자가 입력을 지울 수 있도록 허용
+    }
+
+    const numericValue = Number(value);
+    if (!Number.isNaN(numericValue) && numericValue >= 0.0 && numericValue <= 1.0) {
+      setMatchThreshold(numericValue);
     }
   };
 
   const validateAndSetThreshold = (e) => {
-    const value = parseFloat(e.target.value);
-    if (value >= 0 && value <= 1) { // Threshold is 0-1
-      setMatchThreshold(value);
+    const numericValue = Number(e.target.value);
+    if (e.target.value !== '' && !Number.isNaN(numericValue) && numericValue >= 0 && numericValue <= 1) {
+      setMatchThreshold(numericValue);
+      setMatchThresholdInput(String(numericValue));
     } else {
-      // Threshold is not within 0-1, set to default
       setMatchThreshold(0.1);
+      setMatchThresholdInput('0.1');
     }
   };
 
@@ -592,14 +600,13 @@ function App() {
                     ))}
                   </select>
                 </div>
-                {/*
                 <div className="param-input">
                   <label htmlFor="matchThreshold">유사도 임계값 (0.0 ~ 1.0):</label>
                   <input
                     type="number"
                     id="matchThreshold"
                     name="matchThreshold"
-                    value={matchThreshold}
+                    value={matchThresholdInput}
                     onChange={handleMatchThresholdChange}
                     onBlur={validateAndSetThreshold}
                     step="0.01"
@@ -608,7 +615,6 @@ function App() {
                     disabled={isPublicSearchLoading}
                   />
                 </div>
-                */}
               </div>
               <button
                 className="search-button"
