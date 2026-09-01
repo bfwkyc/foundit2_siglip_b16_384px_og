@@ -1,10 +1,7 @@
 .text-input-container {
   width: 100%;
   margin-bottom: 20px;
-<<<<<<< HEAD
   box-sizing: border-box;
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 }
 
 .text-input-label {
@@ -25,10 +22,7 @@
   border: 1px solid #ddd;
   border-radius: 8px;
   transition: border-color 0.3s, box-shadow 0.3s;
-<<<<<<< HEAD
   box-sizing: border-box;
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 }
 
 .text-input:focus {

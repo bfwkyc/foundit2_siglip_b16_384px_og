@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { Routes, Route, useParams, useNavigate, useLocation } from 'react-router-dom'; // React Router DOM 추가
 import './App.css';
 import './DarkMode.css'; // 다크 모드 스타일시트 추가
-<<<<<<< HEAD
 import ResultView from './components/ResultView';
 import PublicApiResultDetails from './components/PublicApiResultDetails'; // 상세 정보 컴포넌트 추가
 import Pagination from './components/Pagination'; // Pagination 컴포넌트 import 추가
@@ -10,14 +9,6 @@ import Header from './components/Header'; // Header 컴포넌트 import 추가
 import MenuBar from './components/MenuBar'; // MenuBar 컴포넌트 import 추가
 import AnimalRegistrationCard from './components/AnimalRegistrationCard'; // 동물 등록 카드 컴포넌트 추가
 import { getModels, searchPublicAnimals, uploadUserImage } from './api'; // uploadUserImage 추가
-=======
-import ImageUpload from './components/ImageUpload';
-import TextInput from './components/TextInput';
-import ResultView from './components/ResultView';
-import PublicApiResultDetails from './components/PublicApiResultDetails'; // 상세 정보 컴포넌트 추가
-import Pagination from './components/Pagination'; // Pagination 컴포넌트 import 추가
-import { checkHealth, getModels, searchWithImageAndText, searchPublicAnimals } from './api';
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 import rawSidoDataFromFile from './data/sidoCodes.json'; // 시/도 데이터 임포트
 
 // 상세 정보 페이지를 위한 래퍼 컴포넌트
@@ -29,7 +20,6 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
   // console.log를 추가하여 모든 렌더링 시 최신 location.state 확인
   console.log("[PublicDetailsWrapper] Current location:", location);
 
-<<<<<<< HEAD
   // 추가된 로그: searchResults와 desertionNo 확인
   console.log("[PublicDetailsWrapper] Received searchResults (length):", searchResults ? searchResults.length : 'searchResults is null or undefined');
   if (searchResults && searchResults.length > 0) {
@@ -42,10 +32,6 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
   // 추가된 로그: itemData 확인
   console.log("[PublicDetailsWrapper] Found itemData:", itemData);
 
-=======
-  const itemData = searchResults?.find(item => item.desertionno === desertionNo);
-
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
   const handleBackToList = () => {
     console.log("[PublicDetailsWrapper] handleBackToList called.");
     // 항상 current location에서 최신 state를 직접 가져옴
@@ -95,28 +81,16 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
 function App() {
   const [selectedImage, setSelectedImage] = useState(null);
   const [imagePreviewForUpload, setImagePreviewForUpload] = useState(null);
-<<<<<<< HEAD
   const [searchResults, setSearchResults] = useState(null);
   const [processingTime, setProcessingTime] = useState(null);
   const [error, setError] = useState(null);
   const [uploadedImageInfo, setUploadedImageInfo] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
-=======
-  const [textInput, setTextInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [serverStatus, setServerStatus] = useState(null);
-  const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState(null);
-  const [searchResults, setSearchResults] = useState(null); // 이제 searchResults는 항상 배열이나 null
-  const [processingTime, setProcessingTime] = useState(null);
-  const [error, setError] = useState(null);
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
   // 새로운 상태 변수 추가
   const [isPublicSearchLoading, setIsPublicSearchLoading] = useState(false);
   const [publicSearchError, setPublicSearchError] = useState(null);
   const [matchThreshold, setMatchThreshold] = useState(0.1);
-<<<<<<< HEAD
   const [searchMode, setSearchMode] = useState('public');
   const [selectedSido, setSelectedSido] = useState('');
   const [sidoList, setSidoList] = useState([]);
@@ -136,18 +110,6 @@ function App() {
   const [errorMessage, setErrorMessage] = useState('');
 
   const itemsPerPage = 10;
-=======
-  const [searchMode, setSearchMode] = useState('local'); // 기본값 'local' 또는 null
-  const [selectedSido, setSelectedSido] = useState(''); // 시/도 선택 상태 추가 (초기값: 전체)
-  const [sidoList, setSidoList] = useState([]); // 시/도 목록 상태 추가
-  const [isDarkMode, setIsDarkMode] = useState(
-    window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-  );
-  const [currentPage, setCurrentPage] = useState(1); // 페이지네이션 상태 추가
-  const resultsContainerRef = useRef(null); // 검색 결과 컨테이너 참조 추가
-
-  const itemsPerPage = 10; // 페이지당 항목 수
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
   // 페이지 변경 핸들러 함수
   const handlePageChange = (pageNumber) => {
@@ -173,7 +135,6 @@ function App() {
     return () => URL.revokeObjectURL(objectUrl);
   }, [selectedImage]);
 
-<<<<<<< HEAD
   // 이미지 선택 및 업로드 핸들러
   const handleImageSelectedForUpload = (file) => {
     if (!file) {
@@ -186,43 +147,21 @@ function App() {
     setUploadedImageInfo(null);
     setError(null);
   };
-=======
-  // 초기 searchResults를 빈 배열로 설정하여, PublicDetailsWrapper 등에서 타입 에러 방지
-  useEffect(() => {
-    setSearchResults([]);
-  }, []);
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
   // 서버 상태 및 모델 정보 로드
   useEffect(() => {
     const initializeApp = async () => {
       try {
-<<<<<<< HEAD
-=======
-        // 서버 상태 확인
-        const statusData = await checkHealth();
-        setServerStatus(statusData);
-        
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
         // 사용 가능한 모델 목록 로드
         const modelsData = await getModels();
         // modelsData와 그 안의 속성들이 존재하는지 확인
         if (modelsData && modelsData.models && Array.isArray(modelsData.models) && modelsData.default) {
-<<<<<<< HEAD
           // Removed: setModels(modelsData.models);
           // Removed: setSelectedModel(modelsData.default);
         } else {
           console.error('Invalid or incomplete models data received:', modelsData);
           // Removed: setModels([]); // 기본값으로 빈 배열 설정
           // Removed: setSelectedModel(null); // 기본값으로 null 설정
-=======
-          setModels(modelsData.models);
-          setSelectedModel(modelsData.default);
-        } else {
-          console.error('Invalid or incomplete models data received:', modelsData);
-          setModels([]); // 기본값으로 빈 배열 설정
-          setSelectedModel(null); // 기본값으로 null 설정
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
           // 사용자에게 알릴 수 있는 에러 상태 설정도 고려
           setError('모델 정보를 불러오는 데 실패했습니다.'); 
         }
@@ -246,7 +185,6 @@ function App() {
     setSidoList([{ value: '', label: '전체' }, ...processedSidoList]);
   }, []);
 
-<<<<<<< HEAD
   // 동물 축종 목록 로드
   useEffect(() => {
     const fetchAnimalTypes = async () => {
@@ -275,8 +213,6 @@ function App() {
     fetchAnimalTypes();
   }, []);
 
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
   // 다크 모드 감지
   useEffect(() => {
     const darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -302,7 +238,6 @@ function App() {
     };
   }, []);
 
-<<<<<<< HEAD
   // 공공 API 동물 검색 수행
   const handlePublicSearch = async () => {
     // 이미지 업로드를 통한 임베딩 정보가 있는지 확인
@@ -314,62 +249,11 @@ function App() {
     setIsPublicSearchLoading(true); // 공공 API 검색 로딩 시작
     setError(null); // 기존 에러 초기화
     setPublicSearchError(null); // 공공 API 검색 에러 초기화
-=======
-  // 로컬 검색 수행
-  const handleSearch = async () => {
-    if (!selectedImage && !textInput) {
-      setError('검색을 위해 이미지나 텍스트를 입력해주세요.');
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-    setPublicSearchError(null); // 다른 검색 에러 초기화
-    setSearchResults([]); // 검색 시작 시 결과 초기화
-    setSearchMode('local'); // 검색 모드 설정
-    setCurrentPage(1); // 검색 시 첫 페이지로 리셋
-
-    try {
-      const result = await searchWithImageAndText(selectedImage, textInput); // selectedModel 파라미터가 필요하다면 추가해야 함
-      console.log('로컬 검색 결과:', result);
-      
-      if (result && result.results && Array.isArray(result.results)) {
-        setSearchResults(result.results);
-        setProcessingTime(result.processing_time_ms || 0);
-      } else if (result && Array.isArray(result)) { // 혹시 results 키 없이 배열로만 올 경우
-        setSearchResults(result);
-        setProcessingTime(0);
-      } else {
-        setSearchResults([]); // 결과가 없거나 형식 오류 시 빈 배열
-        console.warn('로컬 검색 응답 형식이 예상과 다릅니다:', result);
-        // throw new Error('응답 형식이 예상과 다릅니다'); // 에러를 던지기보다 빈 결과로 처리
-      }
-    } catch (err) {
-      console.error('로컬 검색 중 오류 발생:', err);
-      setError('로컬 검색 중 오류가 발생했습니다. 다시 시도해주세요.');
-      setSearchResults([]); // 에러 발생 시 빈 배열
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // 공공 DB 검색 수행
-  const handlePublicSearch = async () => {
-    if (!selectedImage) {
-      setPublicSearchError('공공 DB 검색을 위해서는 이미지를 먼저 업로드해야 합니다.');
-      return;
-    }
-
-    setIsPublicSearchLoading(true);
-    setPublicSearchError(null);
-    setError(null); // 다른 검색 에러 초기화
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     setSearchResults([]); // 검색 시작 시 결과 초기화
     setSearchMode('public'); // 검색 모드 설정
     setCurrentPage(1); // 검색 시 첫 페이지로 리셋
 
     try {
-<<<<<<< HEAD
       console.log('공공 DB 검색 호출:', {
         sido: selectedSido,
         animal_type: selectedAnimalType,
@@ -400,22 +284,6 @@ function App() {
         setSearchResults([]); // 결과가 없거나 형식 오류 시 빈 배열
         console.warn('공공 DB 검색 결과 형식이 예상과 다릅니다:', rawResults);
       }
-=======
-      console.log(`공공 DB 검색 호출: sido=${selectedSido}, threshold=${matchThreshold}`);
-      const result = await searchPublicAnimals(selectedImage, selectedSido, matchThreshold);
-      console.log('공공 DB 검색 결과:', result);
-
-      if (result && result.results && Array.isArray(result.results)) {
-        setSearchResults(result.results);
-      } else if (result && Array.isArray(result)) {
-        setSearchResults(result);
-      } else {
-        setSearchResults([]); // 결과가 없거나 형식 오류 시 빈 배열
-        console.warn('공공 DB 검색 결과 형식이 예상과 다릅니다:', result);
-      }
-      setProcessingTime(result?.processing_time_ms || result?.query_info?.processing_time_ms || null);
-
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     } catch (err) {
       console.error('공공 DB 검색 중 오류 발생:', err);
       let errorMessage = '공공 DB 검색 중 오류가 발생했습니다.';
@@ -431,7 +299,6 @@ function App() {
     }
   };
 
-<<<<<<< HEAD
   // 동물 데이터 저장 핸들러 (단계 6.2)
   const handleSaveAnimalData = async (animalData, newImageFile) => {
     console.log("[App.js] handleSaveAnimalData 호출됨");
@@ -538,38 +405,21 @@ function App() {
     setImagePreviewForUpload(null); // 이미지 미리보기 상태 초기화
     setUploadedImageInfo(null); // 업로드된 이미지 정보 초기화
     setSearchResults(null);
-=======
-  // 검색 초기화
-  const handleReset = () => {
-    setSelectedImage(null);
-    setTextInput('');
-    setIsLoading(false);
-    setSearchResults([]);
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     setProcessingTime(null);
     setError(null);
     setPublicSearchError(null);
     setMatchThreshold(0.1);
     setSelectedSido('');
-<<<<<<< HEAD
     setSelectedAnimalType(''); // 축종 필터 초기화 추가
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     setCurrentPage(1);
   };
 
   // OpenCV 앱으로 이동
-<<<<<<< HEAD
   /* // Removed
   const handleGotoOpenCV = () => {
     window.open('http://localhost:5001', '_blank');
   };
   */
-=======
-  const handleGotoOpenCV = () => {
-    window.open('http://localhost:5001', '_blank');
-  };
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
   const handleMatchThresholdChange = (e) => {
     const value = parseFloat(e.target.value);
@@ -590,23 +440,16 @@ function App() {
     }
   };
 
-<<<<<<< HEAD
   // 실종 동물 등록 카드 확장 상태 토글 함수
   const toggleRegistrationCard = () => {
     setIsRegistrationCardExpanded(!isRegistrationCardExpanded);
   };
 
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
   // 메인 페이지 UI를 렌더링하는 함수/컴포넌트
   const MainPage = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const scrollRestoredRef = useRef(false);
-<<<<<<< HEAD
-=======
-    // const mainPageRef = useRef(null); // 스크롤 복원을 위한 ref - resultsContainerRef로 대체 또는 병합 가능성 검토
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
     useEffect(() => {
       console.log("[MainPage] useEffect for scroll restoration triggered. location.state:", location.state);
@@ -649,7 +492,6 @@ function App() {
       }
     }, [location]); // location 객체 전체를 의존성 배열에 추가
 
-<<<<<<< HEAD
     // 현재 페이지에 맞는 검색 결과만 필터링 (searchResults가 배열인지 확인)
     const currentItems = Array.isArray(searchResults) ? searchResults.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage) : [];
     const totalPages = Array.isArray(searchResults) ? Math.ceil(searchResults.length / itemsPerPage) : 0;
@@ -813,215 +655,10 @@ function App() {
           </section>
         </main>
       </div>
-=======
-    // 페이지네이션을 위해 현재 페이지에 해당하는 데이터만 잘라내기
-    const indexOfLastItem = currentPage * itemsPerPage;
-    const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-    const currentItems = searchResults && searchResults.length > 0 
-      ? searchResults.slice(indexOfFirstItem, indexOfLastItem) 
-      : [];
-
-    // 전체 페이지 수 계산
-    const totalPages = searchResults && searchResults.length > 0 
-      ? Math.ceil(searchResults.length / itemsPerPage) 
-      : 0;
-
-    return (
-    <>
-      <header className="App-header">
-        <h1>CLIP 이미지-텍스트 매칭 시스템</h1>
-        {serverStatus && (
-          <div className="server-status">
-            <span className={`status-badge ${serverStatus.status === 'healthy' ? 'online' : 'offline'}`}>
-              {serverStatus.status === 'healthy' ? '✓' : '✗'} CLIP 모델 로드됨
-            </span>
-            <span className="model-info">({selectedModel || '로드 중...'})</span>
-            <span className="device-info">실행 모드: {serverStatus.device}</span>
-          </div>
-        )}
-      </header>
-      <main className="App-main">
-        <div className="search-container">
-          <div className="search-inputs">
-            <div className="input-column image-upload-column">
-              <h2>이미지 업로드</h2>
-              <ImageUpload
-                onImageSelected={setSelectedImage}
-                isLoading={isLoading || isPublicSearchLoading}
-                initialPreviewUrl={imagePreviewForUpload}
-              />
-            </div>
-            
-            <div className="input-column options-actions-column">
-              <h2>검색 옵션</h2>
-              <div className="search-options-group">
-                <h3>로컬 DB 검색 (텍스트 함께 검색)</h3>
-                <div className="model-selector">
-                  <div className="radio-options">
-                    {models.map(model => (
-                      <label key={model} className="radio-label">
-                        <input
-                          type="radio"
-                          name="model"
-                          value={model}
-                          checked={selectedModel === model}
-                          onChange={() => setSelectedModel(model)}
-                          disabled={isLoading || isPublicSearchLoading}
-                        />
-                        <span className="radio-text">
-                          {model} {model === 'VIT-Large' ? '(고정확도)' : '(고성능)'}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <TextInput
-                  value={textInput}
-                  onChange={setTextInput}
-                  disabled={isLoading || isPublicSearchLoading}
-                />
-                <button
-                  className="search-button local-search-button"
-                  onClick={handleSearch}
-                  disabled={isLoading || isPublicSearchLoading || (!selectedImage && !textInput)}
-                >
-                  {isLoading ? '로컬 검색 중...' : '로컬 DB에서 검색'}
-                </button>
-              </div>
-
-              <div className="search-options-group public-search-options">
-                <h3>공공 DB 유기동물 검색 (이미지 전용)</h3>
-                <div className="public-api-params">
-                  <div className="param-input">
-                    <label htmlFor="sido">시/도 선택:</label>
-                    <select 
-                      id="sido"
-                      name="sido"
-                      value={selectedSido}
-                      onChange={(e) => setSelectedSido(e.target.value)}
-                      disabled={isPublicSearchLoading}
-                      style={isDarkMode ? {
-                        backgroundColor: '#2c2c2c', 
-                        color: '#e0e0e0',
-                        border: '1px solid #444',
-                        borderRadius: '4px',
-                        padding: '8px 12px'
-                      } : {}}
-                      className="sido-select"
-                    >
-                      {sidoList.map(sido => (
-                        <option 
-                          key={sido.value} 
-                          value={sido.value}
-                          style={isDarkMode ? {
-                            backgroundColor: '#2c2c2c',
-                            color: '#e0e0e0'
-                          } : {}}
-                        >
-                          {sido.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="param-input">
-                    <label htmlFor="matchThreshold">유사도 임계값 (0.0 ~ 1.0):</label>
-                    <input
-                      type="number"
-                      id="matchThreshold"
-                      name="matchThreshold"
-                      value={matchThreshold}
-                      onChange={handleMatchThresholdChange}
-                      onBlur={validateAndSetThreshold}
-                      step="0.01"
-                      min="0.0"
-                      max="1.0"
-                      disabled={isPublicSearchLoading}
-                    />
-                  </div>
-                </div>
-                <button
-                  className="search-button public-search-button"
-                  onClick={handlePublicSearch}
-                  disabled={isPublicSearchLoading || isLoading || !selectedImage}
-                >
-                  {isPublicSearchLoading ? '공공 DB 검색 중...' : '공공 DB에서 유기동물 찾기'}
-                </button>
-              </div>
-              
-              <div className="search-actions-common">
-                <button
-                  className="reset-button"
-                  onClick={handleReset}
-                  disabled={isLoading || isPublicSearchLoading}
-                >
-                  전체 초기화
-                </button>
-              </div>
-            </div>
-          </div>
-          
-          {error && (
-            <div className="error-message local-error">
-              <p><strong>로컬 검색 오류:</strong> {error}</p>
-            </div>
-          )}
-          {publicSearchError && (
-            <div className="error-message public-error">
-              <p><strong>공공 DB 검색 오류:</strong> {publicSearchError}</p>
-            </div>
-          )}
-          
-          {(isLoading || isPublicSearchLoading) && (!searchResults || searchResults.length === 0) && ( // searchResults가 없거나 비어있을때만 로딩 표시
-            <div className="loading-indicator">
-              <p>검색 중입니다. 잠시만 기다려주세요...</p>
-            </div>
-          )}
-
-          {/* 검색 결과 및 페이지네이션을 감싸는 컨테이너 */}
-          <div ref={resultsContainerRef}>
-            {currentItems && currentItems.length > 0 && (
-              <ResultView 
-                results={currentItems} 
-                searchType={searchMode} 
-                processingTime={processingTime} 
-                // selectedItemData 및 isViewingDetails 관련 props는 ResultView 내부 또는 라우팅으로 처리
-              />
-            )}
-            {/* 검색 결과가 있을 때만 Pagination 컴포넌트 렌더링 */}
-            {searchResults && searchResults.length > 0 && totalPages > 1 && (
-              <Pagination 
-                currentPage={currentPage}
-                totalPages={totalPages}
-                onPageChange={handlePageChange}
-              />
-            )}
-          </div>
-          
-          {searchResults && searchResults.length === 0 && !(isLoading || isPublicSearchLoading) && ( // 결과가 없고 로딩중도 아닐 때
-            <div className="no-results-message">
-              <p>검색 결과가 없습니다.</p>
-            </div>
-          )}
-        </div>
-      </main>
-
-      <footer className="App-footer">
-        <div className="links">
-          <button className="link-button" onClick={handleGotoOpenCV}>
-            OpenCV 이미지 비교로 이동 (포트 5001)
-          </button>
-        </div>
-        <p className="copyright">
-          © {new Date().getFullYear()} CLIP 이미지-텍스트 매칭 시스템
-        </p>
-      </footer>
-    </>
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     );
   };
 
   return (
-<<<<<<< HEAD
     <div className={`app-container ${isDarkMode ? 'dark-mode' : ''}`}>
       <Routes>
         <Route
@@ -1035,11 +672,6 @@ function App() {
             />
           }
         />
-=======
-    <div className="App">
-      <Routes>
-        <Route path="/" element={<MainPage />} />
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
         <Route 
           path="/public-animal/:desertionNo" 
           element={<PublicDetailsWrapper searchResults={searchResults} searchMode={searchMode} />} 
