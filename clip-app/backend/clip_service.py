@@ -16,16 +16,24 @@ import uuid
 import json
 import traceback
 import time
+import re
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # 환경 변수 로드
-load_dotenv()
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 # Supabase 클라이언트 초기화
 supabase_url = os.getenv("SUPABASE_URL")
 supabase_key = os.getenv("SUPABASE_KEY")
+if not supabase_url or not supabase_key:
+    raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set in clip-app/backend/.env")
+if not re.match(r"^[A-Za-z0-9-_=]+\.[A-Za-z0-9-_=]+\.?[A-Za-z0-9-_.+/=]*$", supabase_key):
+    raise RuntimeError(
+        "SUPABASE_KEY must be a Supabase JWT API key, such as the anon key or service_role key. "
+        "The current value is not accepted by supabase-py."
+    )
 supabase = create_client(supabase_url, supabase_key)
 
 # Supabase Storage 클라이언트 초기화 추가
