@@ -46,14 +46,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
     happenplace = '정보 없음',  // 콘솔: happenplace
     kindnm = '알 수 없음',      // 콘솔: kindnm
     neuteryn = '정보 없음',     // 콘솔: neuteryn
-<<<<<<< HEAD
     // noticeno, orgnm, popfile1, processstate were here
-=======
-    noticeno = '정보 없음',     // 콘솔: noticeno
-    orgnm = '정보 없음',        // 콘솔: orgnm
-    popfile1 = null,           // 콘솔: popfile1 (공공 API 이미지 URL)
-    processstate = '정보 없음', // 콘솔: processstate
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
     sexcd = '정보 없음',        // 콘솔: sexcd
     specialmark = '정보 없음',  // 콘솔: specialmark
     upkindnm = '기타 동물',    // 콘솔: upkindnm
@@ -66,28 +59,14 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
   const isPublicApiResult = !!desertionno; 
 
   const displayBreed = isPublicApiResult ? (kindnm || upkindnm || '정보 없음') : (result.breed || '알 수 없음');
-<<<<<<< HEAD
   // 이미지 프록시 URL 생성 로직 변경: 백엔드에서 통일된 imageUrl 필드 사용
   const displayImageUrl = result.imageUrl; // 백엔드에서 제공하는 imageUrl 필드를 직접 사용
-=======
-  const displayImageUrl = isPublicApiResult 
-    ? (popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(popfile1)}` : null) 
-    : (result.image_url ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(result.image_url)}` : null);
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
   // 로컬 DB 검색 결과의 features를 사용하려면 result.features 직접 접근
   const displayFeatures = isPublicApiResult ? specialmark : (result.features || '정보 없음');
   const displayColor = isPublicApiResult ? colorcd : (result.color || '정보 없음');
   const displayAge = isPublicApiResult ? age : (result.age_group || '정보 없음');
   const displayAnimalType = isPublicApiResult ? upkindnm : (result.animal_type || '기타 동물');
 
-<<<<<<< HEAD
-=======
-  // 이미지 프록시 URL 생성 로직 변경: 직접 URL 사용
-  const imageUrl = result.similarity // 로컬 이미지 결과인 경우
-    ? popfile1 // popfile1 우선 사용 (직접 URL 사용)
-    : result.image_url; // 공공 API 결과인 경우 image_url 사용 (직접 URL 사용)
-
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
   // Helper function to display sex
   const getSexDisplay = (sexCode) => {
     if (sexCode === 'M') return '수컷';
@@ -175,14 +154,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
                 {neuteryn && <p><strong>중성화:</strong> {getNeuterDisplay(neuteryn)}</p>}
                 {weight && <p><strong>체중:</strong> {weight}</p>}
                 {specialmark && <p><strong>특징:</strong> {specialmark}</p>}
-<<<<<<< HEAD
                 {/* 추가 정보 */}
-=======
-                {processstate && <p><strong>상태:</strong> {processstate}</p>}
-                {noticeno && <p><strong>공고번호:</strong> {noticeno}</p>}
-                {/* 추가 정보 */}
-                {orgnm && <p><strong>관할기관:</strong> {orgnm}</p>}
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
                 {carenm && <p><strong>보호소명:</strong> {carenm}</p>}
                 {careaddr && <p><strong>보호장소:</strong> {careaddr}</p>}
               </>
@@ -470,29 +442,17 @@ const ResultView = ({ results, processingTime, searchType = 'local' }) => {
   
   const resultTitle = searchType === 'public' 
     ? "공공 API 유기동물 검색 결과"
-<<<<<<< HEAD
     : "실종 동물 찾기 결과";
-=======
-    : "나의 반려동물 찾기 결과";
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
   return (
     <div className="results-container">
       <div className="results-header">
         <h2>{resultTitle}</h2>
-<<<<<<< HEAD
         {/* {processingTime !== null && (
           <p className="processing-time">
             처리 시간: {processingTime.toFixed(2)} ms
           </p>
         )} */}
-=======
-        {processingTime !== null && (
-          <p className="processing-time">
-            처리 시간: {processingTime.toFixed(2)} ms
-          </p>
-        )}
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
       </div>
       <div className="results-grid">
         {results.map((result, index) => (

@@ -2,10 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import './ResultView.css'; // 경로는 이미 ResultView.css로 되어있음
 
 const PublicApiResultDetails = ({ itemData, onBackToList }) => {
-<<<<<<< HEAD
   console.log("PublicApiResultDetails rendered with itemData:", itemData); // itemData 상태 확인 로그 추가
-=======
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
   const galleryRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [imagesToDisplay, setImagesToDisplay] = useState([]);
@@ -16,7 +13,6 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
   }, []);
 
   useEffect(() => {
-<<<<<<< HEAD
     console.log("PublicApiResultDetails useEffect triggered. itemData:", itemData); // useEffect 시작 로그 추가
     const availableImages = [];
     if (itemData && itemData.popfile1) availableImages.push({ key: 'popfile1', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile1)}` });
@@ -25,14 +21,6 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
     setActiveIndex(0); // Reset active index when images change
     console.log('REACT_APP_BACKEND_URL in PublicApiResultDetails:', process.env.REACT_APP_BACKEND_URL);
   }, [itemData]);
-=======
-    const availableImages = [];
-    if (itemData.popfile1) availableImages.push({ key: 'popfile1', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile1)}` });
-    if (itemData.popfile2) availableImages.push({ key: 'popfile2', src: `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(itemData.popfile2)}` });
-    setImagesToDisplay(availableImages);
-    setActiveIndex(0); // Reset active index when images change
-  }, [itemData.popfile1, itemData.popfile2, process.env.REACT_APP_BACKEND_URL]);
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
 
   useEffect(() => {
     const galleryElement = galleryRef.current;
@@ -101,7 +89,6 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
         <div className="responsive-image-gallery" ref={galleryRef}>
           {imagesToDisplay.map((img, index) => (
             <div className="details-image-container" key={img.key} data-index={index}>
-<<<<<<< HEAD
               <img 
                 src={img.src} 
                 alt={`동물 이미지 ${index + 1}`} 
@@ -131,9 +118,6 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
               <div className="image-load-error-placeholder" style={{display: 'none', justifyContent: 'center', alignItems: 'center', width: '100%', height: '200px', border: '1px dashed #ccc', color: '#888'}}>
                 이미지를 표시할 수 없습니다.
               </div>
-=======
-              <img src={img.src} alt={`동물 이미지 ${index + 1}`} className="details-image" />
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
             </div>
           ))}
           {imagesToDisplay.length === 0 && (
@@ -169,20 +153,12 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
               <tr><td>중성화 여부:</td><td>{getNeuterDisplay(itemData.neuteryn)}</td></tr>
               <tr><td>체중:</td><td>{itemData.weight}</td></tr>
               <tr><td>특징:</td><td>{itemData.specialmark}</td></tr>
-<<<<<<< HEAD
-=======
-              <tr><td>공고번호:</td><td>{itemData.noticeno}</td></tr>
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
               <tr><td>공고 시작일:</td><td>{itemData.noticesdt}</td></tr>
               <tr><td>공고 종료일:</td><td>{itemData.noticeedt}</td></tr>
               <tr><td>상태:</td><td>{itemData.processstate}</td></tr>
               <tr><td>보호소 이름:</td><td>{itemData.carenm}</td></tr>
               <tr><td>보호소 전화번호:</td><td>{itemData.caretel}</td></tr>
               <tr><td>보호소 주소:</td><td>{itemData.careaddr}</td></tr>
-<<<<<<< HEAD
-=======
-              <tr><td>관할기관:</td><td>{itemData.orgnm}</td></tr>
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
             </tbody>
           </table>
         </div>
