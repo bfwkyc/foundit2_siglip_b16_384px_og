@@ -13,6 +13,9 @@
 
 # misc # 기타 파일
 .DS_Store
+.env
+.env.*
+!.env.example
 .env.local # 로컬 환경 변수 파일 무시
 .env.development.local # 개발 환경 변수 파일 무시
 .env.test.local # 테스트 환경 변수 파일 무시
