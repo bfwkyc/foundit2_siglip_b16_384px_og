@@ -44,3 +44,7 @@ __pycache__/
 
 # Ignore capstone project main folder
 capstone-project-main/
+# local docs
+참고 문서/
+# local private images
+clip-app/backend/Local images/private/
