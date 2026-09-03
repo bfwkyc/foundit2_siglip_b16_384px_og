@@ -111,11 +111,7 @@ def process_animal_data(api_item):
         processed_data['happen_dt'] = api_item.get('happenDt')
         processed_data['happen_place'] = api_item.get('happenPlace')
         processed_data['kind_full_nm'] = api_item.get('kindFullNm', api_item.get('kindCd'))
-<<<<<<< HEAD
-        processed_data['up_kind_cd'] = api_item.get('upKindCd')
-=======
-        processed_data['up_kind_cd'] = api_item.get('upkindCd')
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
+        processed_data['up_kind_cd'] = api_item.get('upKindCd') or api_item.get('upkindCd')
         processed_data['up_kind_nm'] = api_item.get('upKindNm')
         processed_data['kind_cd'] = api_item.get('kindCd')
         processed_data['kind_nm'] = api_item.get('kindNm')
@@ -254,11 +250,7 @@ def save_to_supabase(animal_data_with_embedding):
         logging.error(traceback.format_exc())
         return False
 
-<<<<<<< HEAD
-def fetch_recent_animals(api_key, num_of_rows=1000):
-=======
-def fetch_recent_animals(api_key, num_of_rows=30):
->>>>>>> e9fa3a474d9ac295871e700c76e5c8fa7b6609de
+def fetch_recent_animals(api_key, num_of_rows=5):
     """
     Fetches the most recently registered lost animals from the public API.
 
@@ -333,7 +325,7 @@ def main():
         logging.error("Public API Service Key is missing. Exiting script.")
         return
 
-    # 사용자 요청에 따라 2개의 데이터만 가져오도록 num_of_rows 설정
+    # 테스트 실행에서는 최근 API 1페이지에서 5개만 가져옵니다.
     animals = fetch_recent_animals(PUBLIC_API_SERVICE_KEY)
     
     if animals:
@@ -385,4 +377,4 @@ if __name__ == "__main__":
 # 2. Implement save_to_supabase(animal_data_with_embedding) - DONE
 # 3. Implement the main execution logic to tie these functions together. - DONE
 # 4. Thoroughly test the script.
-# 5. Review field mappings in `process_animal_data` against `실제 API 응답 명세.md` if necessary. 
+# 5. Review field mappings in `process_animal_data` against `실제 API 응답 명세.md` if necessary.
