@@ -24,7 +24,22 @@ logger = logging.getLogger(__name__)
 
 # Flask 앱 초기화
 app = Flask(__name__)
-CORS(app, origins=["http://localhost:*", "https://foundit2-siglip-b16-384px.vercel.app"])
+
+CORS_ALLOWED_ORIGINS = [
+    r"^http://localhost(:\d+)?$",
+    r"^http://127\.0\.0\.1(:\d+)?$",
+    r"^https://foundit2-siglip-b16-384px\.vercel\.app$",
+    r"^https://foundit2-siglip-b16-384px-og-lime\.vercel\.app$",
+    r"^https://foundit2-siglip-b16-384px-og-[a-z0-9-]+\.vercel\.app$",
+]
+
+
+CORS(
+    app,
+    origins=CORS_ALLOWED_ORIGINS,
+    methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "ngrok-skip-browser-warning"],
+)
 
 # 설정
 UPLOAD_FOLDER = os.path.join(tempfile.gettempdir(), 'clip_uploads')
