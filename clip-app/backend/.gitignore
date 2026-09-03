@@ -24,3 +24,8 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# local docs
+참고 문서/
+# local private images
+clip-app/backend/Local images/private/
