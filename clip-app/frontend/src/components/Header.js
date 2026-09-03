@@ -1,8 +1,8 @@
-import { Link } from 'react-router-dom';
+import { Link } from "react-router-dom";
 // import { useContext } from 'react';
 // import { UserContext } from '../context/UserContext';
 // import '../styles/Header.css';
-import '../Header.css';
+import "../Header.css";
 
 function Header() {
   // const { user, setUser } = useContext(UserContext);
@@ -21,7 +21,9 @@ function Header() {
       </div>
 
       <div className="header-center">
-        <Link to="#" className="logo">RePet</Link>
+        <Link to="#" className="logo">
+          돌아올개 · 돌아올고양 : 유기동물 검색 서비스
+        </Link>
       </div>
 
       <div className="header-right">
@@ -31,10 +33,10 @@ function Header() {
             <span className="label">로그아웃</span>
           </button>
         ) : ( */}
-          <Link to="#" className="login">
-            <span className="icon">🔓</span>
-            <span className="label">로그인</span>
-          </Link>
+        <Link to="#" className="login">
+          <span className="icon">🔓</span>
+          <span className="label">로그인</span>
+        </Link>
         {/* )} */}
 
         <button className="alarm-btn">
