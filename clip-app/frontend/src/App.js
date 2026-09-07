@@ -11,6 +11,19 @@ import AnimalRegistrationCard from './components/AnimalRegistrationCard'; // 동
 import { getModels, searchPublicAnimals, uploadUserImage } from './api'; // uploadUserImage 추가
 import rawSidoDataFromFile from './data/sidoCodes.json'; // 시/도 데이터 임포트
 
+// RPC가 선택한 매칭 이미지(popfile1 또는 popfile2)를 목록 대표 이미지로 사용합니다.
+const buildPublicImageUrl = (item) => {
+  const matchedImageUrl = item.matched_image_url;
+  const fallbackImageUrl = item.popfile1;
+  const selectedImageUrl = matchedImageUrl || fallbackImageUrl;
+
+  if (selectedImageUrl) {
+    return `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(selectedImageUrl)}`;
+  }
+
+  return item.imageUrl || null;
+};
+
 // 상세 정보 페이지를 위한 래퍼 컴포넌트
 const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
   const { desertionNo } = useParams();
@@ -268,16 +281,14 @@ function App() {
       if (rawResults && rawResults.results && Array.isArray(rawResults.results)) {
         const processedResults = rawResults.results.map(item => ({
           ...item,
-          // 백엔드가 popfile1, popfile2 등을 이미지 원본 URL로 제공한다고 가정
-          // 상세 페이지에서는 popfile1, popfile2를 모두 사용하지만, 목록에서는 첫 번째 이미지만 사용
-          imageUrl: item.popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(item.popfile1)}` : (item.imageUrl || null) 
+          imageUrl: buildPublicImageUrl(item)
         }));
         setSearchResults(processedResults);
         setProcessingTime(rawResults.query_info?.processing_time_ms || 0); // 백엔드 응답 구조 변경에 맞춤
       } else if (rawResults && Array.isArray(rawResults)) { // 백엔드가 results 키 없이 배열만 반환하는 경우
         const processedResults = rawResults.map(item => ({
           ...item,
-          imageUrl: item.popfile1 ? `${process.env.REACT_APP_BACKEND_URL}/api/image-proxy?url=${encodeURIComponent(item.popfile1)}` : (item.imageUrl || null)
+          imageUrl: buildPublicImageUrl(item)
         }));
         setSearchResults(processedResults);
         // 이 경우 processingTime을 설정할 방법이 명확하지 않으므로, 필요하다면 백엔드 응답 구조를 일관되게 변경하는 것이 좋습니다.

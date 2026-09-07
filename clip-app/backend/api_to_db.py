@@ -166,6 +166,84 @@ def process_animal_data(api_item):
         processed_data['image_embedding'] = embedding
         logging.info(f"Successfully generated embedding for desertion_no: {processed_data.get('desertion_no')}. Dimension: {embedding_dimension}")
 
+        # popfile2 임베딩은 신규 API 데이터 저장 시 함께 생성합니다.
+        # popfile2 처리 실패가 popfile1 기반 데이터 저장까지 중단시키지 않도록
+        # 상태와 오류를 row에 기록하고 계속 진행합니다.
+        popfile2_url = processed_data.get('popfile2')
+        processed_data['image_embedding_2_status'] = 'pending'
+        processed_data['image_embedding_2_error'] = None
+        processed_data['image_embedding_2_created_at'] = None
+
+        if not popfile2_url:
+            processed_data['image_embedding_2_status'] = 'failed'
+            processed_data['image_embedding_2_error'] = 'popfile2 URL is missing'
+            logging.warning(
+                f"No image URL (popfile2) for desertion_no: "
+                f"{processed_data.get('desertion_no')}"
+            )
+        else:
+            try:
+                logging.info(
+                    f"Generating popfile2 embedding for desertion_no: "
+                    f"{processed_data.get('desertion_no')}"
+                )
+                popfile2_response = session.get(popfile2_url, stream=True, timeout=10)
+                popfile2_response.raise_for_status()
+                popfile2_image = Image.open(popfile2_response.raw).convert("RGB")
+
+                with torch.no_grad():
+                    popfile2_inputs = clip_processor(
+                        text=None,
+                        images=popfile2_image,
+                        return_tensors="pt",
+                        padding=True,
+                    )
+                    popfile2_inputs = {
+                        key: value.to(device)
+                        for key, value in popfile2_inputs.items()
+                    }
+                    popfile2_features = clip_model.get_image_features(
+                        **popfile2_inputs
+                    )
+                    popfile2_features = torch.nn.functional.normalize(
+                        popfile2_features,
+                        p=2,
+                        dim=-1,
+                    )
+
+                popfile2_embedding = (
+                    popfile2_features.cpu().numpy().flatten().tolist()
+                )
+                popfile2_dimension = len(popfile2_embedding)
+                if popfile2_dimension != 768:
+                    raise ValueError(
+                        f"Expected popfile2 embedding dimension 768, "
+                        f"got {popfile2_dimension}"
+                    )
+
+                processed_data['image_embedding_2'] = popfile2_embedding
+                processed_data['image_embedding_2_status'] = 'completed'
+                processed_data['image_embedding_2_created_at'] = (
+                    datetime.datetime.now(datetime.timezone.utc).isoformat()
+                )
+                logging.info(
+                    f"Successfully generated popfile2 embedding for "
+                    f"desertion_no: {processed_data.get('desertion_no')}. "
+                    f"Dimension: {popfile2_dimension}"
+                )
+            except Exception as popfile2_error:
+                processed_data['image_embedding_2_status'] = 'failed'
+                processed_data['image_embedding_2_error'] = (
+                    f"{type(popfile2_error).__name__}: {popfile2_error}"
+                )[:2000]
+                processed_data['image_embedding_2_created_at'] = None
+                logging.error(
+                    f"Failed to generate popfile2 embedding for "
+                    f"desertion_no {processed_data.get('desertion_no')}: "
+                    f"{popfile2_error}"
+                )
+                logging.error(traceback.format_exc())
+
         return processed_data
 
     except requests.exceptions.RequestException as e:
@@ -210,7 +288,29 @@ def save_to_supabase(animal_data_with_embedding):
         
         # Check if response.data is not empty, meaning the record exists
         if response.data:
-            logging.info(f"Data for desertion_no {desertion_no_to_check} already exists in {TARGET_TABLE_NAME}. Skipping.")
+            popfile2_update = {}
+            for key in [
+                'image_embedding_2',
+                'image_embedding_2_status',
+                'image_embedding_2_error',
+                'image_embedding_2_created_at',
+            ]:
+                if key in animal_data_with_embedding:
+                    popfile2_update[key] = animal_data_with_embedding[key]
+
+            if popfile2_update:
+                supabase.table(TARGET_TABLE_NAME).update(
+                    popfile2_update
+                ).eq('desertionno', desertion_no_to_check).execute()
+                logging.info(
+                    f"Data for desertion_no {desertion_no_to_check} already exists. "
+                    f"Updated popfile2 embedding status."
+                )
+            else:
+                logging.info(
+                    f"Data for desertion_no {desertion_no_to_check} already exists "
+                    f"in {TARGET_TABLE_NAME}. Skipping."
+                )
             return True
 
         # animal_data_with_embedding의 키는 snake_case (예: 'desertion_no', 'api_data_retrieved_at')
@@ -226,7 +326,16 @@ def save_to_supabase(animal_data_with_embedding):
                 continue
 
             # DB 컬럼명으로 변환
-            if py_key in ['api_data_retrieved_at', 'db_created_at', 'db_updated_at', 'image_embedding']:
+            if py_key in [
+                'api_data_retrieved_at',
+                'db_created_at',
+                'db_updated_at',
+                'image_embedding',
+                'image_embedding_2',
+                'image_embedding_2_status',
+                'image_embedding_2_error',
+                'image_embedding_2_created_at',
+            ]:
                 db_column_name = py_key # 이 컬럼들은 Python snake_case와 DB 컬럼명이 동일
             else:
                 db_column_name = py_key.lower().replace('_', '') # 나머지는 소문자화 및 언더스코어 제거
