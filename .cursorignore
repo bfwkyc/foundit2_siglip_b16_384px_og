@@ -2,6 +2,9 @@
 
 # misc
 .DS_Store
+.env
+.env.*
+!.env.examples
 .env.local
 .env.development.local
 .env.test.local
@@ -10,3 +13,4 @@
 *.pdf
 API 응답 명세 예시.md
 
+MissingRegister.js
