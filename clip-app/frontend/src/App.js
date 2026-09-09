@@ -92,8 +92,12 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
 };
 
 function App() {
-  const [selectedImage, setSelectedImage] = useState(null);
-  const [imagePreviewForUpload, setImagePreviewForUpload] = useState(null);
+  const [primaryFile, setPrimaryFile] = useState(null);
+  const [secondaryFile, setSecondaryFile] = useState(null);
+  const [primaryPreviewUrl, setPrimaryPreviewUrl] = useState(null);
+  const [secondaryPreviewUrl, setSecondaryPreviewUrl] = useState(null);
+  const [primaryError, setPrimaryError] = useState(null);
+  const [secondaryError, setSecondaryError] = useState(null);
   const [searchResults, setSearchResults] = useState(null);
   const [processingTime, setProcessingTime] = useState(null);
   const [error, setError] = useState(null);
@@ -134,32 +138,79 @@ function App() {
     }
   };
 
-  // selectedImage가 변경될 때 imagePreviewForUpload 업데이트
+  // primary 파일 미리보기 Object URL 관리
   useEffect(() => {
-    if (!selectedImage) {
-      setImagePreviewForUpload(null);
+    if (!primaryFile) {
+      setPrimaryPreviewUrl(null);
       return;
     }
 
-    // File 객체로부터 URL 생성
-    const objectUrl = URL.createObjectURL(selectedImage);
-    setImagePreviewForUpload(objectUrl);
+    const objectUrl = URL.createObjectURL(primaryFile);
+    setPrimaryPreviewUrl(objectUrl);
+    console.info('[ImageUpload] role=primary preview=created');
 
-    // 컴포넌트 언마운트 또는 selectedImage 변경 시 object URL 해제
     return () => URL.revokeObjectURL(objectUrl);
-  }, [selectedImage]);
+  }, [primaryFile]);
 
-  // 이미지 선택 및 업로드 핸들러
-  const handleImageSelectedForUpload = (file) => {
-    if (!file) {
-      setSelectedImage(null);
-      setImagePreviewForUpload(null);
-      setUploadedImageInfo(null);
+  // secondary 파일 미리보기 Object URL 관리
+  useEffect(() => {
+    if (!secondaryFile) {
+      setSecondaryPreviewUrl(null);
       return;
     }
-    setSelectedImage(file);
+
+    const objectUrl = URL.createObjectURL(secondaryFile);
+    setSecondaryPreviewUrl(objectUrl);
+    console.info('[ImageUpload] role=secondary preview=created');
+
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [secondaryFile]);
+
+  const handlePrimarySelected = (file, validationError = null) => {
+    if (file) {
+      setPrimaryFile(file);
+      setPrimaryError(validationError);
+      setSecondaryError(null);
+      setUploadedImageInfo(null);
+      setError(null);
+      return;
+    }
+
+    if (validationError) {
+      setPrimaryError(validationError);
+      return;
+    }
+
+    setPrimaryFile(null);
+    setPrimaryError(null);
     setUploadedImageInfo(null);
-    setError(null);
+  };
+
+  const handleSecondarySelected = (file, validationError = null) => {
+    if (file) {
+      setSecondaryFile(file);
+      setSecondaryError(validationError);
+      return;
+    }
+
+    if (validationError) {
+      setSecondaryError(validationError);
+      return;
+    }
+
+    setSecondaryFile(null);
+    setSecondaryError(null);
+  };
+
+  const handlePrimaryDelete = () => {
+    setPrimaryFile(null);
+    setPrimaryError(null);
+    setUploadedImageInfo(null);
+  };
+
+  const handleSecondaryDelete = () => {
+    setSecondaryFile(null);
+    setSecondaryError(null);
   };
 
   // 서버 상태 및 모델 정보 로드
@@ -413,8 +464,12 @@ function App() {
 
   // 검색 초기화
   const handleReset = () => {
-    setSelectedImage(null);
-    setImagePreviewForUpload(null); // 이미지 미리보기 상태 초기화
+    setPrimaryFile(null);
+    setSecondaryFile(null);
+    setPrimaryPreviewUrl(null);
+    setSecondaryPreviewUrl(null);
+    setPrimaryError(null);
+    setSecondaryError(null);
     setUploadedImageInfo(null); // 업로드된 이미지 정보 초기화
     setSearchResults(null);
     setProcessingTime(null);
@@ -525,9 +580,16 @@ function App() {
           {/* 동물 등록 기능 섹션 */}
           <section className="animal-registration-section">
             <AnimalRegistrationCard
-              onImageSelected={handleImageSelectedForUpload}
-              selectedImage={selectedImage}
-              imagePreviewForUpload={imagePreviewForUpload}
+              primaryFile={primaryFile}
+              secondaryFile={secondaryFile}
+              primaryPreviewUrl={primaryPreviewUrl}
+              secondaryPreviewUrl={secondaryPreviewUrl}
+              primaryError={primaryError}
+              secondaryError={secondaryError}
+              onPrimarySelected={handlePrimarySelected}
+              onSecondarySelected={handleSecondarySelected}
+              onPrimaryDelete={handlePrimaryDelete}
+              onSecondaryDelete={handleSecondaryDelete}
               isUploading={isUploading}
               uploadedImageInfo={uploadedImageInfo}
               onSaveAnimalData={handleSaveAnimalData}

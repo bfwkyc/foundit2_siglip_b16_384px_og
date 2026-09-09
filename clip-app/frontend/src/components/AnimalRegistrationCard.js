@@ -10,9 +10,16 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import ko from 'date-fns/locale/ko';
 
 const AnimalRegistrationCard = ({
-  onImageSelected,
-  selectedImage,
-  imagePreviewForUpload,
+  primaryFile,
+  secondaryFile,
+  primaryPreviewUrl,
+  secondaryPreviewUrl,
+  primaryError,
+  secondaryError,
+  onPrimarySelected,
+  onSecondarySelected,
+  onPrimaryDelete,
+  onSecondaryDelete,
   isUploading,
   uploadedImageInfo,
   // TODO: 여기에 동물 정보 필드 관련 props 추가 (상태와 핸들러 함수들)
@@ -43,9 +50,16 @@ const AnimalRegistrationCard = ({
 
   // props 로깅 추가
   console.log("AnimalRegistrationCard props:", {
-    onImageSelected,
-    selectedImage,
-    imagePreviewForUpload,
+    primaryFile,
+    secondaryFile,
+    primaryPreviewUrl,
+    secondaryPreviewUrl,
+    primaryError,
+    secondaryError,
+    onPrimarySelected,
+    onSecondarySelected,
+    onPrimaryDelete,
+    onSecondaryDelete,
     isUploading,
     uploadedImageInfo,
     isExpanded,
@@ -156,7 +170,7 @@ const AnimalRegistrationCard = ({
     // }
     // selectedImage는 App.js에서 관리하는 상태, 사용자가 새로 선택한 파일
     // uploadedImageInfo는 이미지가 한 번 업로드된 후 백엔드에서 받은 정보
-    if (!selectedImage && !uploadedImageInfo) {
+    if (!primaryFile && !uploadedImageInfo) {
       alert('동물 사진을 업로드해주세요.');
       return;
     }
@@ -183,7 +197,7 @@ const AnimalRegistrationCard = ({
     // 3. 이미지 정보 추가 (콘솔 로깅용)
     // 실제 API 호출 시에는 selectedImage File 객체 또는 uploadedImageInfo.userImageId 등을 전달하게 됨.
     const imageDataForLog = {
-      selectedFile: selectedImage ? selectedImage.name : null, // 사용자가 현재 선택한 파일 (아직 업로드 전일 수 있음)
+      selectedFile: primaryFile ? primaryFile.name : null, // 사용자가 현재 선택한 파일 (아직 업로드 전일 수 있음)
       uploadedImageId: uploadedImageInfo ? uploadedImageInfo.userImageId : null, // 이미 업로드된 이미지의 ID
       uploadedImageEmbeddingExists: uploadedImageInfo && !!uploadedImageInfo.embedding, // 업로드된 임베딩 존재 여부
     };
@@ -195,7 +209,7 @@ const AnimalRegistrationCard = ({
     if (onSaveAnimalData) {
       // App.js로 전달할 때는 동물 정보와 현재 선택된 이미지 파일(selectedImage)을 함께 전달.
       // selectedImage가 null이면, 이전에 업로드된 정보(uploadedImageInfo)를 사용해야 함을 App.js에서 판단.
-      onSaveAnimalData(animalData, selectedImage);
+      onSaveAnimalData(animalData, primaryFile);
     } else {
       console.warn("onSaveAnimalData prop이 정의되지 않았습니다.");
     }
@@ -213,9 +227,17 @@ const AnimalRegistrationCard = ({
       {/* 이미지 업로드는 항상 표시 */}
       <div className="image-upload-section-in-card">
         <ImageUpload
-          onImageSelected={onImageSelected}
+          primaryFile={primaryFile}
+          secondaryFile={secondaryFile}
+          primaryPreviewUrl={primaryPreviewUrl}
+          secondaryPreviewUrl={secondaryPreviewUrl}
+          primaryError={primaryError}
+          secondaryError={secondaryError}
+          onPrimarySelected={onPrimarySelected}
+          onSecondarySelected={onSecondarySelected}
+          onPrimaryDelete={onPrimaryDelete}
+          onSecondaryDelete={onSecondaryDelete}
           isLoading={isUploading} /* App.js의 isUploading 상태 사용 */
-          initialPreviewUrl={imagePreviewForUpload} /* App.js의 imagePreviewForUpload 상태 사용 */
         />
       </div>
 
