@@ -217,11 +217,10 @@ const ImageUpload = ({
         onDragEnter={(event) => !isDisabled && handleDrag(event, role)}
         onDragLeave={(event) => !isDisabled && handleDrag(event, role)}
         onDragOver={(event) => !isDisabled && handleDrag(event, role)}
-        onDrop={(event) => handleDrop(event, role)}
+        onDrop={(event) => !isDisabled && handleDrop(event, role)}
         onClick={() => {
           if (isDisabled) {
             onSecondarySelected(null, '먼저 첫 번째 이미지를 선택해주세요.');
-            primaryInputRef.current?.click();
           } else {
             inputRef.current?.click();
           }
