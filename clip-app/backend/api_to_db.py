@@ -359,7 +359,7 @@ def save_to_supabase(animal_data_with_embedding):
         logging.error(traceback.format_exc())
         return False
 
-def fetch_recent_animals(api_key, num_of_rows=50):
+def fetch_recent_animals(api_key, num_of_rows=150):
     """
     Fetches the most recently registered lost animals from the public API.
 
