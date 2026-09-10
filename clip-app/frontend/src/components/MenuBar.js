@@ -18,7 +18,7 @@ function MenuBar() {
     },
     {
       title: '보호소',
-      path: '#', // 경로 수정
+      externalUrl: 'https://www.animal.go.kr/front/awtis/vworld/vworldMap.do?menuNo=5000000027',
       sub: [
         { title: '보호 중인 동물', path: '#' },
         { title: '보호소 안내', path: '#' },
@@ -26,7 +26,7 @@ function MenuBar() {
     },
     {
       title: '입양',
-      path: '#', // 경로 수정
+      externalUrl: 'https://www.animal.go.kr/front/awtis/protection/protectionList.do?menuNo=1000000060',
       sub: [
         { title: '입양 대상 동물', path: '#' },
         { title: '입양 등록', path: '#' },
@@ -61,9 +61,20 @@ function MenuBar() {
           // onMouseEnter={() => setActiveMenu(idx)}
           // onMouseLeave={() => setActiveMenu(null)}
         >
-          <Link to={menu.path} className={`menu-item ${false ? 'active' : ''}`}>
-            {menu.title}
-          </Link>
+          {menu.externalUrl ? (
+            <a
+              href={menu.externalUrl}
+              className={`menu-item ${false ? 'active' : ''}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {menu.title}
+            </a>
+          ) : (
+            <Link to={menu.path} className={`menu-item ${false ? 'active' : ''}`}>
+              {menu.title}
+            </Link>
+          )}
 
           {/* {activeMenu === idx && ( */}
           {/*   <div className="dropdown"> */}
