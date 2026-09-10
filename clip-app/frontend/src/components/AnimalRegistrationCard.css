@@ -100,7 +100,7 @@
 }
 
 .save-button:hover {
-  background-color: var(--primary-color-dark);
+  background-color: #1565c0;
 }
 
 .reset-all-button {
@@ -110,7 +110,7 @@
 }
 
 .reset-all-button:hover {
-  background-color: var(--secondary-button-hover-bg-color);
+  background-color: #1565c0;
 }
 
 /* 다크 모드 변수는 App.css 또는 DarkMode.css에 정의되어 있다고 가정 */
