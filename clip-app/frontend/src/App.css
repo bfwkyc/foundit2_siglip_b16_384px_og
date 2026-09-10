@@ -93,6 +93,10 @@
   margin-bottom: 20px;
 }
 
+.search-options-section .search-option-field {
+  width: 75%;
+}
+
 .model-selector {
   margin-bottom: 20px;
 }
