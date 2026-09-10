@@ -141,7 +141,7 @@
 }
 
 .search-button {
-  background-color: #1976d2;
+  background-color: var(--darkreader-background-00813e, #006732);
   color: white;
   flex: 1;
 }
