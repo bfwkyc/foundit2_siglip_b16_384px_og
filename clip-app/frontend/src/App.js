@@ -605,13 +605,40 @@ function App() {
 
           {/* 검색 옵션 섹션 */}
           <section className="search-options-section">
-            <h2>검색 옵션</h2>
+            <h2 className="ml-[10px]">검색 옵션</h2>
             {/* 기존 ImageUpload 컴포넌트는 AnimalRegistrationCard로 이동했으므로 여기서는 제거하거나 주석 처리 */}
             {/* <ImageUpload onImageSelected={handleImageSelectedForUpload} isLoading={isUploading} initialPreviewUrl={imagePreviewForUpload} /> */}
             
-            <div className="search-controls">
-              <div className="search-controls-group">
-                <div className="param-input">
+            <div className="search-controls mx-auto flex max-w-5xl flex-col gap-5 rounded-lg p-4">
+              <div className="search-controls-group search-option-row w-full border-b border-gray-200 pb-5">
+                <div className="param-input flex flex-col gap-2">
+                  <label htmlFor="searchSDate">날짜:</label>
+                  <div className="grid w-full gap-2 sm:w-3/4 sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-0">
+                    <input
+                      type="date"
+                      id="searchSDate"
+                      name="searchSDate"
+                      disabled
+                      aria-label="시작일"
+                      className="w-full rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+                    />
+                    <span aria-hidden="true" className="hidden text-center sm:block">
+                      ~
+                    </span>
+                    <input
+                      type="date"
+                      id="searchEDate"
+                      name="searchEDate"
+                      disabled
+                      aria-label="종료일"
+                      className="w-full rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="search-controls-group search-option-row grid w-full gap-5 border-b border-gray-200 pb-5 md:grid-cols-3">
+                <div className="param-input flex flex-col gap-2">
                   <label htmlFor="sido">시/도 선택:</label>
                   <select 
                     id="sido"
@@ -626,7 +653,7 @@ function App() {
                       borderRadius: '4px',
                       padding: '8px 12px'
                     } : {}}
-                    className="sido-select"
+                    className="sido-select search-option-field rounded border px-3 py-2"
                   >
                     {sidoList.map(sido => (
                       <option 
@@ -642,38 +669,106 @@ function App() {
                     ))}
                   </select>
                 </div>
-                <div className="param-input">
-                  <label htmlFor="animal_type">축종 선택:</label>
+                <div className="param-input flex flex-col gap-2">
+                  <label htmlFor="sigungu">시/군/구:</label>
                   <select
-                    id="animal_type"
-                    name="animal_type"
-                    value={selectedAnimalType}
-                    onChange={(e) => setSelectedAnimalType(e.target.value)}
-                    disabled={isPublicSearchLoading}
-                    style={isDarkMode ? {
-                      backgroundColor: '#2c2c2c', 
-                      color: '#e0e0e0',
-                      border: '1px solid #444',
-                      borderRadius: '4px',
-                      padding: '8px 12px'
-                    } : {}}
-                    className="animal-type-select" // 일관성을 위해 sido-select와 같은 클래스 사용 가능
+                    id="sigungu"
+                    name="sigungu"
+                    defaultValue=""
+                    disabled
+                    className="search-option-field rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {animalTypes.map(type => (
-                      <option 
-                        key={type.value} 
-                        value={type.value}
-                        style={isDarkMode ? {
-                          backgroundColor: '#2c2c2c',
-                          color: '#e0e0e0'
-                        } : {}}
-                      >
-                        {type.label}
-                      </option>
-                    ))}
+                    <option value="">전체</option>
                   </select>
                 </div>
-                <div className="param-input">
+                <div className="param-input flex flex-col gap-2">
+                  <label htmlFor="careCenter">보호센터:</label>
+                  <select
+                    id="careCenter"
+                    name="careCenter"
+                    defaultValue=""
+                    disabled
+                    className="search-option-field rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="">전체</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="search-controls-group search-option-row grid w-full gap-5 border-b border-gray-200 pb-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                <div className="param-input flex flex-col gap-2">
+                  <label htmlFor="animal_type">축종 선택:</label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <select
+                      id="animal_type"
+                      name="animal_type"
+                      value={selectedAnimalType}
+                      onChange={(e) => setSelectedAnimalType(e.target.value)}
+                      disabled={isPublicSearchLoading}
+                      style={isDarkMode ? {
+                        backgroundColor: '#2c2c2c', 
+                        color: '#e0e0e0',
+                        border: '1px solid #444',
+                        borderRadius: '4px',
+                        padding: '8px 12px'
+                      } : {}}
+                      className="animal-type-select search-option-field rounded border px-3 py-2"
+                    >
+                      {animalTypes.map(type => (
+                        <option 
+                          key={type.value} 
+                          value={type.value}
+                          style={isDarkMode ? {
+                            backgroundColor: '#2c2c2c',
+                            color: '#e0e0e0'
+                          } : {}}
+                        >
+                          {type.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      id="breed"
+                      name="breed"
+                      defaultValue=""
+                      disabled
+                      aria-label="품종"
+                      className="search-option-field rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <option value="">전체</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="param-input flex flex-col gap-2">
+                  <label htmlFor="sex">성별:</label>
+                  <select
+                    id="sex"
+                    name="sex"
+                    defaultValue=""
+                    disabled
+                    className="search-option-field rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="">전체</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="search-controls-group search-option-row grid w-full gap-5 border-b border-gray-200 pb-5 md:grid-cols-2">
+                <div className="param-input flex flex-col gap-2">
+                  <label htmlFor="rfid">동물등록번호:</label>
+                  <input
+                    type="text"
+                    id="rfid"
+                    name="rfid"
+                    disabled
+                    placeholder=""
+                    className="search-option-field rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div className="search-controls-group search-option-row w-full border-b border-gray-200 pb-5">
+                <div className="param-input flex flex-col gap-2">
                   <label htmlFor="matchThreshold">유사도 임계값 (0.0 ~ 1.0):</label>
                   <input
                     type="number"
@@ -686,17 +781,19 @@ function App() {
                     min="0.0"
                     max="1.0"
                     disabled={isPublicSearchLoading}
+                    className="search-option-field rounded border px-3 py-2"
                   />
                 </div>
               </div>
-              <button
-                className="search-button"
-                onClick={handlePublicSearch}
-                disabled={isPublicSearchLoading || !uploadedImageInfo}
-                style={{ marginTop: '10px' }}
-              >
-                공공 DB에서 유기동물 찾기
-              </button>
+              <div className="flex w-full justify-center pt-1">
+                <button
+                  className="search-button w-full max-w-md rounded px-4 py-2"
+                  onClick={handlePublicSearch}
+                  disabled={isPublicSearchLoading || !uploadedImageInfo}
+                >
+                  공공 DB에서 유기동물 찾기
+                </button>
+              </div>
             </div>
 
             {/* 검색 결과 섹션 (검색 옵션 하단으로 이동) */}
@@ -715,7 +812,7 @@ function App() {
                   <h3>검색 결과 ({searchResults.length}개)</h3>
                   {/* {processingTime && <p className="processing-time">처리 시간: {processingTime.toFixed(2)}초</p>} */}
                 </div>
-                <ResultView results={currentItems} searchMode={searchMode} processingTime={processingTime} />
+                <ResultView results={currentItems} searchType={searchMode} processingTime={processingTime} />
                 {totalPages > 1 && (
                   <Pagination
                     currentPage={currentPage}
