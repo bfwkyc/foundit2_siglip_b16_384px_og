@@ -37,6 +37,16 @@
   color: #000;
   text-decoration: none;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logo-image {
+  width: 80px;
+  height: 80px;
+  object-fit: contain;
+  flex: 0 0 auto;
 }
 
 /* 오른쪽 영역 - 로그인, 알림 */
@@ -87,4 +97,3 @@
   font-size: 15px;
   color: black;
 }
-

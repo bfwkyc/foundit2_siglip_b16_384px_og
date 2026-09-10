@@ -21,8 +21,13 @@ function Header() {
       </div>
 
       <div className="header-center">
-        <Link to="#" className="logo">
-          돌아올개 · 돌아올고양 : 유기동물 검색 서비스
+        <Link to="/" className="logo">
+          <img
+            src="/logo.png"
+            alt="돌아올개 · 돌아올고양 로고"
+            className="logo-image"
+          />
+          <span>돌아올개 · 돌아올고양 : 유기동물 검색 서비스</span>
         </Link>
       </div>
 
