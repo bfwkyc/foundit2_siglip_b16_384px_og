@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { getResultDetails } from '../api';
-import './ResultView.css';
-import { useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from "react";
+import { getResultDetails } from "../api";
+import "./ResultView.css";
+import { useLocation, useNavigate } from "react-router-dom";
 
 /**
  * 검색 결과 항목 컴포넌트
@@ -25,7 +25,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
   }
 
   // 백엔드 응답 구조에 맞게 직접 필드 접근 (콘솔 로그 기준 밑줄 없는 스네이크 케이스 사용)
-  const { 
+  const {
     // 로컬 DB용 필드 (기존 유지 또는 필요시 콘솔 로그와 비교하여 수정)
     // breed = '알 수 없음',  // 로컬DB용. 공공API는 kind_nm 또는 up_kind_nm 사용
     // color = '정보 없음',   // 로컬DB용. 공공API는 color_cd 사용
@@ -33,92 +33,105 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
     // age_group = '성체',    // 로컬DB용. 공공API는 age 사용
     // animal_type = '기타 동물', // 로컬DB용. 공공API는 up_kind_nm 또는 kind_nm 사용
     // image_url = null,      // 로컬DB용. 공공API는 popfile1 사용
-    id = null,             // 로컬 DB 검색 결과의 ID
+    id = null, // 로컬 DB 검색 결과의 ID
 
     // 공통 및 공공 API 결과 필드 (콘솔 로그 기준)
     similarity = 0,
-    age = '정보 없음',           // 콘솔: age
-    careaddr = '정보 없음',     // 콘솔: careaddr
-    carenm = '정보 없음',       // 콘솔: carenm
-    colorcd = '정보 없음',      // 콘솔: colorcd
-    desertionno = null,     // 콘솔: desertionno (공공 API 결과 식별자)
-    happendt = '정보 없음',     // 콘솔: happendt
-    happenplace = '정보 없음',  // 콘솔: happenplace
-    kindnm = '알 수 없음',      // 콘솔: kindnm
-    neuteryn = '정보 없음',     // 콘솔: neuteryn
+    age = "정보 없음", // 콘솔: age
+    careaddr = "정보 없음", // 콘솔: careaddr
+    carenm = "정보 없음", // 콘솔: carenm
+    colorcd = "정보 없음", // 콘솔: colorcd
+    desertionno = null, // 콘솔: desertionno (공공 API 결과 식별자)
+    happendt = "정보 없음", // 콘솔: happendt
+    happenplace = "정보 없음", // 콘솔: happenplace
+    kindnm = "알 수 없음", // 콘솔: kindnm
+    neuteryn = "정보 없음", // 콘솔: neuteryn
     // noticeno, orgnm, popfile1, processstate were here
-    sexcd = '정보 없음',        // 콘솔: sexcd
-    specialmark = '정보 없음',  // 콘솔: specialmark
-    upkindnm = '기타 동물',    // 콘솔: upkindnm
-    weight = '정보 없음',        // 콘솔: weight
+    sexcd = "정보 없음", // 콘솔: sexcd
+    specialmark = "정보 없음", // 콘솔: specialmark
+    upkindnm = "기타 동물", // 콘솔: upkindnm
+    weight = "정보 없음", // 콘솔: weight
     // 더 필요한 필드가 있다면 콘솔 로그를 참고하여 추가
   } = result;
 
   // 공공 API 결과의 경우, 표시할 데이터를 공공 API 필드 기준으로 설정
   // desertionno의 존재 여부로 공공 API 결과인지 판단
-  const isPublicApiResult = !!desertionno; 
+  const isPublicApiResult = !!desertionno;
 
-  const displayBreed = isPublicApiResult ? (kindnm || upkindnm || '정보 없음') : (result.breed || '알 수 없음');
+  const displayBreed = isPublicApiResult
+    ? kindnm || upkindnm || "정보 없음"
+    : result.breed || "알 수 없음";
   // 이미지 프록시 URL 생성 로직 변경: 백엔드에서 통일된 imageUrl 필드 사용
   const displayImageUrl = result.imageUrl; // 백엔드에서 제공하는 imageUrl 필드를 직접 사용
   // 로컬 DB 검색 결과의 features를 사용하려면 result.features 직접 접근
-  const displayFeatures = isPublicApiResult ? specialmark : (result.features || '정보 없음');
-  const displayColor = isPublicApiResult ? colorcd : (result.color || '정보 없음');
-  const displayAge = isPublicApiResult ? age : (result.age_group || '정보 없음');
-  const displayAnimalType = isPublicApiResult ? upkindnm : (result.animal_type || '기타 동물');
+  const displayFeatures = isPublicApiResult
+    ? specialmark
+    : result.features || "정보 없음";
+  const displayColor = isPublicApiResult
+    ? colorcd
+    : result.color || "정보 없음";
+  const displayAge = isPublicApiResult ? age : result.age_group || "정보 없음";
+  const displayAnimalType = isPublicApiResult
+    ? upkindnm
+    : result.animal_type || "기타 동물";
 
   // Helper function to display sex
   const getSexDisplay = (sexCode) => {
-    if (sexCode === 'M') return '수컷';
-    if (sexCode === 'F') return '암컷';
-    if (sexCode === 'Q') return '미상';
-    return sexCode || '정보 없음';
+    if (sexCode === "M") return "수컷";
+    if (sexCode === "F") return "암컷";
+    if (sexCode === "Q") return "미상";
+    return sexCode || "정보 없음";
   };
 
   // Helper function to display neuter status
   const getNeuterDisplay = (neuterCode) => {
-    if (neuterCode === 'Y') return '예';
-    if (neuterCode === 'N') return '아니오';
-    if (neuterCode === 'U') return '미상';
-    return neuterCode || '정보 없음';
+    if (neuterCode === "Y") return "예";
+    if (neuterCode === "N") return "아니오";
+    if (neuterCode === "U") return "미상";
+    return neuterCode || "정보 없음";
   };
 
   // 우리 시스템 상세 페이지로 이동하는 함수
   const handleViewDetailInOurSystem = () => {
     // 클릭 시점의 정확한 스크롤 위치 저장
     const currentScrollY = window.scrollY;
-    
-    console.log('[ResultItem] Navigating to /public-animal/:desertion_no. Saving state:', {
-      from: location.pathname + location.search,
-      scrollPosition: currentScrollY,
-      desertionNoForNav: desertionno // 스네이크 케이스 변수 사용
-    });
-    
+
+    console.log(
+      "[ResultItem] Navigating to /public-animal/:desertion_no. Saving state:",
+      {
+        from: location.pathname + location.search,
+        scrollPosition: currentScrollY,
+        desertionNoForNav: desertionno, // 스네이크 케이스 변수 사용
+      },
+    );
+
     // 네비게이션 실행 (desertionno 사용)
     navigate(`/public-animal/${desertionno}`, {
-      state: { 
+      state: {
         from: location.pathname + location.search,
-        scrollPosition: currentScrollY
-      }
+        scrollPosition: currentScrollY,
+      },
     });
   };
 
   return (
-    <div className={`result-item ${isPublicApiResult ? 'public-result-item' : ''}`}>
-      {/* 이미지 표시 영역 추가 */} 
+    <div
+      className={`result-item ${isPublicApiResult ? "public-result-item" : ""}`}
+    >
+      {/* 이미지 표시 영역 추가 */}
       {displayImageUrl && (
         <div className="result-image-container">
-          <img 
-            src={displayImageUrl} 
-            alt={`${displayBreed} 이미지`} 
+          <img
+            src={displayImageUrl}
+            alt={`${displayBreed} 이미지`}
             className="result-image"
-            onError={(e) => { 
-              e.target.style.display = 'none'; 
-              const errorDiv = document.createElement('div');
-              errorDiv.textContent = '이미지 로드 실패';
-              errorDiv.className = 'image-load-error';
+            onError={(e) => {
+              e.target.style.display = "none";
+              const errorDiv = document.createElement("div");
+              errorDiv.textContent = "이미지 로드 실패";
+              errorDiv.className = "image-load-error";
               e.target.parentNode.appendChild(errorDiv);
-            }} 
+            }}
           />
         </div>
       )}
@@ -127,7 +140,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
           <span>이미지 없음</span>
         </div>
       )}
-      
+
       <div className="result-info">
         <div className="result-header">
           <h3>{displayBreed}</h3>
@@ -137,70 +150,142 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
             </div>
           )}
         </div>
-        
+
         <div className="result-content">
           <div className="result-details">
-            {/* 공공 API 결과 필드 표시 */} 
+            {/* 공공 API 결과 필드 표시 */}
             {isPublicApiResult ? (
               <>
                 {/* <p><strong>유기번호:</strong> {desertionno}</p> */}
-                {upkindnm && <p><strong>동물종류:</strong> {upkindnm}</p>}
+                {upkindnm && (
+                  <p>
+                    <strong>동물종류:</strong> {upkindnm}
+                  </p>
+                )}
                 {/* <p><strong>품종:</strong> {kindnm || '정보 없음'}</p> */}
-                {happendt && <p><strong>발견일:</strong> {happendt}</p>}
-                {happenplace && <p><strong>발견장소:</strong> {happenplace}</p>}
-                {age && <p><strong>나이:</strong> {age}</p>}
-                {colorcd && <p><strong>색상:</strong> {colorcd}</p>}
-                {sexcd && <p><strong>성별:</strong> {getSexDisplay(sexcd)}</p>}
-                {neuteryn && <p><strong>중성화:</strong> {getNeuterDisplay(neuteryn)}</p>}
-                {weight && <p><strong>체중:</strong> {weight}</p>}
-                {specialmark && <p><strong>특징:</strong> {specialmark}</p>}
+                {happendt && (
+                  <p>
+                    <strong>발견일:</strong> {happendt}
+                  </p>
+                )}
+                {happenplace && (
+                  <p>
+                    <strong>발견장소:</strong> {happenplace}
+                  </p>
+                )}
+                {age && (
+                  <p>
+                    <strong>나이:</strong> {age}
+                  </p>
+                )}
+                {colorcd && (
+                  <p>
+                    <strong>색상:</strong> {colorcd}
+                  </p>
+                )}
+                {sexcd && (
+                  <p>
+                    <strong>성별:</strong> {getSexDisplay(sexcd)}
+                  </p>
+                )}
+                {neuteryn && (
+                  <p>
+                    <strong>중성화:</strong> {getNeuterDisplay(neuteryn)}
+                  </p>
+                )}
+                {weight && (
+                  <p>
+                    <strong>체중:</strong> {weight}
+                  </p>
+                )}
+                {specialmark && (
+                  <p>
+                    <strong>특징:</strong> {specialmark}
+                  </p>
+                )}
                 {/* 추가 정보 */}
-                {carenm && <p><strong>보호소명:</strong> {carenm}</p>}
-                {careaddr && <p><strong>보호장소:</strong> {careaddr}</p>}
+                {carenm && (
+                  <p>
+                    <strong>보호소명:</strong> {carenm}
+                  </p>
+                )}
+                {careaddr && (
+                  <p>
+                    <strong>보호장소:</strong> {careaddr}
+                  </p>
+                )}
               </>
             ) : (
               <>
-                <p><strong>동물:</strong> {displayAnimalType}</p>
-                <p><strong>색상:</strong> {displayColor}</p>
-                <p><strong>특징:</strong> {displayFeatures}</p>
-                <p><strong>연령:</strong> {displayAge}</p>
-                {result.source && <p><strong>소스:</strong> {result.source}</p>}
-                {result.has_mask && <p><strong>마스크 적용:</strong> {'예'}</p>}
-                {result.has_bbox && <p><strong>바운딩 박스 적용:</strong> {'예'}</p>}
+                <p>
+                  <strong>동물:</strong> {displayAnimalType}
+                </p>
+                <p>
+                  <strong>색상:</strong> {displayColor}
+                </p>
+                <p>
+                  <strong>특징:</strong> {displayFeatures}
+                </p>
+                <p>
+                  <strong>연령:</strong> {displayAge}
+                </p>
+                {result.source && (
+                  <p>
+                    <strong>소스:</strong> {result.source}
+                  </p>
+                )}
+                {result.has_mask && (
+                  <p>
+                    <strong>마스크 적용:</strong> {"예"}
+                  </p>
+                )}
+                {result.has_bbox && (
+                  <p>
+                    <strong>바운딩 박스 적용:</strong> {"예"}
+                  </p>
+                )}
               </>
             )}
           </div>
         </div>
-        
+
         {/* 상세 정보 보기 버튼은 로컬 검색 결과에만 표시 (공공 API는 이미 상세 정보) */}
         {isPublicApiResult && desertionno ? (
+          <div className="result-actions">
+            {/* animal.go.kr 상세 페이지로 이동하는 버튼 추가 */}
+            <button
+              className="view-external-details-btn"
+              onClick={() =>
+                window.open(
+                  `https://www.animal.go.kr/front/awtis/public/publicDtl.do?desertionNo=${desertionno}`,
+                  "_blank",
+                )
+              }
+              style={{ marginRight: "10px" }} // 버튼 사이에 간격 추가
+            >
+              공식 홈페이지에서 보기
+            </button>
+            {/* Link 대신 버튼으로 변경하고 handleViewDetailInOurSystem 함수 사용 */}
+            <button
+              onClick={handleViewDetailInOurSystem}
+              className="view-details-btn"
+            >
+              상세 정보 보기 (우리 시스템)
+            </button>
+          </div>
+        ) : (
+          !isPublicApiResult &&
+          id && ( // 로컬 DB 결과의 경우 id 사용
             <div className="result-actions">
-                {/* animal.go.kr 상세 페이지로 이동하는 버튼 추가 */}
-                <button
-                    className="view-external-details-btn"
-                    onClick={() => window.open(`https://www.animal.go.kr/front/awtis/public/publicDtl.do?desertionNo=${desertionno}`, '_blank')}
-                    style={{ marginRight: '10px' }} // 버튼 사이에 간격 추가
-                >
-                    공식 홈페이지에서 보기
-                </button>
-                {/* Link 대신 버튼으로 변경하고 handleViewDetailInOurSystem 함수 사용 */}
-                <button 
-                    onClick={handleViewDetailInOurSystem}
-                    className="view-details-btn"
-                >
-                    상세 정보 보기 (우리 시스템)
-                </button>
+              <button
+                className="view-details-btn"
+                onClick={() => onViewDetails && onViewDetails(id, similarity)}
+              >
+                상세 정보 보기
+              </button>
             </div>
-        ) : (!isPublicApiResult && id && ( // 로컬 DB 결과의 경우 id 사용
-            <div className="result-actions">
-                <button 
-                    className="view-details-btn" 
-                    onClick={() => onViewDetails && onViewDetails(id, similarity)}
-                >
-                    상세 정보 보기
-                </button>
-            </div>
-        ))}
+          )
+        )}
       </div>
     </div>
   );
@@ -225,11 +310,11 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
         setLoading(true);
         const data = await getResultDetails(resultId);
         // API 응답과 초기 유사도를 합쳐서 상태 설정
-        setDetails({ ...data, similarity: initialSimilarity }); 
+        setDetails({ ...data, similarity: initialSimilarity });
         setError(null);
       } catch (err) {
-        setError('상세 정보를 불러오는데 실패했습니다.');
-        console.error('Error fetching result details:', err);
+        setError("상세 정보를 불러오는데 실패했습니다.");
+        console.error("Error fetching result details:", err);
       } finally {
         setLoading(false);
       }
@@ -265,17 +350,17 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
   }
 
   // 백엔드 응답 구조에 맞게 직접 필드 접근 (image_url 추가)
-  const { 
-    breed = '알 수 없음', 
-    color = '정보 없음',
-    features = '정보 없음',
-    source = '정보 없음',
+  const {
+    breed = "알 수 없음",
+    color = "정보 없음",
+    features = "정보 없음",
+    source = "정보 없음",
     has_mask = false,
     has_bbox = false,
     similarity, // useEffect에서 설정됨
-    age_group = '성체',
-    animal_type = '기타 동물',
-    image_url = null // image_url 추가
+    age_group = "성체",
+    animal_type = "기타 동물",
+    image_url = null, // image_url 추가
   } = details;
 
   const proxiedImageUrl = image_url; // 직접 URL 사용
@@ -285,27 +370,27 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
       <button className="back-btn" onClick={onBack}>
         &lt; 결과 목록으로 돌아가기
       </button>
-      
+
       <h2>매칭 상세 정보</h2>
-      
-      {/* 상세 정보 이미지 표시 추가 */} 
+
+      {/* 상세 정보 이미지 표시 추가 */}
       {proxiedImageUrl && (
         <div className="details-image-container">
-          <img 
-            src={proxiedImageUrl} 
-            alt={`${breed} 상세 이미지`} 
+          <img
+            src={proxiedImageUrl}
+            alt={`${breed} 상세 이미지`}
             className="details-image"
-            onError={(e) => { 
-              e.target.style.display = 'none';
-              const errorDiv = document.createElement('div');
-              errorDiv.textContent = '이미지 로드 실패';
-              errorDiv.className = 'image-load-error';
+            onError={(e) => {
+              e.target.style.display = "none";
+              const errorDiv = document.createElement("div");
+              errorDiv.textContent = "이미지 로드 실패";
+              errorDiv.className = "image-load-error";
               e.target.parentNode.appendChild(errorDiv);
             }}
           />
         </div>
       )}
-       {!proxiedImageUrl && (
+      {!proxiedImageUrl && (
         <div className="details-image-container placeholder">
           <span>이미지 없음</span>
         </div>
@@ -319,7 +404,7 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
             <div className="similarity-bar-container">
               <span className="similarity-label">전체 유사도:</span>
               <div className="similarity-bar-wrapper">
-                <div 
+                <div
                   className="similarity-bar"
                   style={{ width: `${(similarity * 100).toFixed(1)}%` }}
                 />
@@ -329,7 +414,7 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
             {/* 필요 시 추가적인 유사도 분석 정보 표시 */}
           </div>
         </div>
-        
+
         <div className="details-section">
           <h3>기본 정보</h3>
           {/* 기존 테이블 정보 */}
@@ -337,13 +422,13 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
             <tbody>
               <tr>
                 <td>ID:</td>
-                <td>{details.id || '정보 없음'}</td>
+                <td>{details.id || "정보 없음"}</td>
               </tr>
               <tr>
                 <td>동물:</td>
                 <td>{animal_type}</td>
               </tr>
-              <tr> 
+              <tr>
                 <td>품종:</td>
                 <td>{breed}</td>
               </tr>
@@ -387,7 +472,6 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
         </div>
 
         {/* 필요 시 추가적인 상세 정보 섹션 */}
-        
       </div>
     </div>
   );
@@ -401,7 +485,7 @@ const ResultDetails = ({ resultId, initialSimilarity = 0, onBack }) => {
  * @param {string} props.searchType - 검색 유형 ('local' 또는 'public')
  * @returns {JSX.Element} 검색 결과 표시 컴포넌트
  */
-const ResultView = ({ results, processingTime, searchType = 'local' }) => {
+const ResultView = ({ results, processingTime, searchType = "local" }) => {
   const [selectedResultId, setSelectedResultId] = useState(null);
   const [selectedSimilarity, setSelectedSimilarity] = useState(0); // 유사도 상태 추가
   const [isViewingDetails, setIsViewingDetails] = useState(false); // 상세 정보 화면 표시 상태
@@ -432,17 +516,16 @@ const ResultView = ({ results, processingTime, searchType = 'local' }) => {
   // 상세 정보 화면 또는 공공 API 상세 정보 화면을 보여주는 경우
   if (isViewingDetails && selectedResultId) {
     return (
-      <ResultDetails 
-        resultId={selectedResultId} 
+      <ResultDetails
+        resultId={selectedResultId}
         initialSimilarity={selectedSimilarity} // 유사도 전달
-        onBack={handleBack} 
+        onBack={handleBack}
       />
     );
   }
-  
-  const resultTitle = searchType === 'public' 
-    ? "공공 API 유기동물 검색 결과"
-    : "실종 동물 찾기 결과";
+
+  const resultTitle =
+    searchType === "public" ? "찾았어요!" : "실종 동물 찾기 결과";
 
   return (
     <div className="results-container">
@@ -456,9 +539,9 @@ const ResultView = ({ results, processingTime, searchType = 'local' }) => {
       </div>
       <div className="results-grid">
         {results.map((result, index) => (
-          <ResultItem 
-            key={index} 
-            result={result} 
+          <ResultItem
+            key={index}
+            result={result}
             onViewDetails={handleViewDetails}
             searchType={searchType}
           />
