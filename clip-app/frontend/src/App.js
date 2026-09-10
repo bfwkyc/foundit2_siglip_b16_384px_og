@@ -891,7 +891,7 @@ function App() {
                 </div>
               </div>
 
-              <div className="search-controls-group search-option-row w-full">
+              <div className="search-controls-group search-option-row hidden w-full">
                 <div className="param-input flex flex-col gap-2">
                   <label htmlFor="matchThreshold">
                     유사도 임계값 (0.0 ~ 1.0):
