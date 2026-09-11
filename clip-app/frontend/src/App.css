@@ -37,7 +37,8 @@
   background-color: rgba(255, 255, 255, 0.2);
 }
 
-.model-info, .device-info {
+.model-info,
+.device-info {
   opacity: 0.8;
 }
 
@@ -93,7 +94,7 @@
 }
 
 .search-options-section .search-option-field {
-  width: 75%;
+  /* width: 75%; */
 }
 
 .model-selector {
@@ -129,7 +130,8 @@
   margin-top: 24px;
 }
 
-.search-button, .reset-button {
+.search-button,
+.reset-button {
   padding: 10px 20px;
   border: none;
   border-radius: 4px;
@@ -158,9 +160,41 @@
   background-color: #e0e0e0;
 }
 
-.search-button:disabled, .reset-button:disabled {
+.search-button:disabled,
+.reset-button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* 검색 옵션 섹션의 PC 레이아웃 조정 */
+@media (min-width: 769px) {
+  .search-controls {
+    width: 70%;
+    gap: 0.5rem;
+  }
+
+  .search-controls .search-controls-group {
+    gap: 0.5rem;
+  }
+
+  .search-controls .param-input {
+    gap: 0;
+  }
+
+  .search-controls .search-controls-group:first-child .grid {
+    gap: 0;
+  }
+
+  .search-controls .search-controls-group:first-child span {
+    margin: 0;
+    padding: 0;
+  }
+}
+
+@media (min-width: 640px) {
+  .search-controls .search-controls-group:first-child .grid {
+    width: 60%;
+  }
 }
 
 .error-message {
