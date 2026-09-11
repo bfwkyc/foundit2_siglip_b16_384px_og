@@ -17,7 +17,7 @@ function Header() {
   return (
     <header className="header">
       <div className="header-left">
-        <button className="menu-btn">☰</button>
+        {/* <button className="menu-btn">☰</button> */}
       </div>
 
       <div className="header-center">
@@ -44,10 +44,10 @@ function Header() {
         </Link>
         {/* )} */}
 
-        <button className="alarm-btn">
+        {/* <button className="alarm-btn">
           <span className="icon">🔔</span>
           <span className="label">알림</span>
-        </button>
+        </button> */}
       </div>
     </header>
   );
