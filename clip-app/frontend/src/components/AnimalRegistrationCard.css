@@ -93,24 +93,30 @@
   font-weight: bold;
 }
 
+.btn-primary {
+  background-color: #00813e;
+  border-color: #00813e;
+  color: white;
+}
+
 .save-button {
-  background-color: var(--darkreader-background-00813e, #006732);
-  color: var(--button-text-color);
   border: none;
 }
 
-.save-button:hover {
-  background-color: #1565c0;
+.btn-primary:hover:not(:disabled) {
+  background-color: #006b34;
+  border-color: #006b34;
 }
 
 .reset-all-button {
-  background-color: var(--darkreader-background-00813e, #006732);
-  color: var(--secondary-button-text-color);
-  border: 1px solid var(--secondary-button-border-color);
+  background-color: #d32f2f;
+  border: 1px solid #d32f2f;
+  color: white;
 }
 
 .reset-all-button:hover {
-  background-color: #1565c0;
+  background-color: #b71c1c;
+  border-color: #b71c1c;
 }
 
 /* 다크 모드 변수는 App.css 또는 DarkMode.css에 정의되어 있다고 가정 */

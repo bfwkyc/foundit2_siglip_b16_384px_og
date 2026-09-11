@@ -86,7 +86,8 @@
 }
 
 .view-details-btn {
-  background-color: var(--darkreader-background-00813e, #006732);
+  background-color: #00813e;
+  border-color: #00813e;
   color: white;
   border: none;
   border-radius: 4px;
@@ -97,11 +98,12 @@
 }
 
 .view-details-btn:hover {
-  background-color: #1565c0;
+  background-color: #006b34;
 }
 
 .view-external-details-btn {
-  background-color: var(--darkreader-background-00813e, #006732);
+  background-color: #00813e;
+  border-color: #00813e;
   color: white;
   border: none;
   border-radius: 4px;
@@ -112,7 +114,7 @@
 }
 
 .view-external-details-btn:hover {
-  background-color: #1565c0;
+  background-color: #006b34;
 }
 
 .no-results {

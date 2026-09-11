@@ -913,7 +913,7 @@ function App() {
               </div>
               <div className="flex w-full justify-center pt-1">
                 <button
-                  className="search-button w-full max-w-md rounded px-4 py-2"
+                  className="btn-primary search-button w-full max-w-md rounded px-4 py-2"
                   onClick={handlePublicSearch}
                   disabled={isPublicSearchLoading || !uploadedImageInfo}
                 >

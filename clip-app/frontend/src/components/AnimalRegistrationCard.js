@@ -420,7 +420,7 @@ const AnimalRegistrationCard = ({
           </div>
 
           <div className="form-actions">
-            <button type="button" onClick={handleSaveAnimal} className="save-button">저장</button>
+            <button type="button" onClick={handleSaveAnimal} className="btn-primary save-button">저장</button>
             <button type="button" onClick={handleResetAll} className="reset-all-button">전체 초기화</button>
           </div>
         </div>

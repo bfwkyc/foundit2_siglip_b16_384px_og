@@ -140,13 +140,13 @@
 }
 
 .search-button {
-  background-color: var(--darkreader-background-00813e, #006732);
+  background-color: #00813e;
   color: white;
   flex: 1;
 }
 
 .search-button:hover:not(:disabled) {
-  background-color: #1565c0;
+  background-color: #006b34;
 }
 
 .reset-button {
