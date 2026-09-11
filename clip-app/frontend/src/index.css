@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 @font-face {
-  font-family: 'Cafe24Supermagic';
-  src: url('../font/Cafe24Supermagic-Regular-v1.0/webfont/Cafe24Supermagic-Regular-v1.0.woff2')
+  font-family: 'Cafe24SupermagicBold';
+  src: url('../font/Cafe24Supermagic-Bold-v1.0/webfont/Cafe24Supermagic-Bold-v1.0.woff2')
     format('woff2');
   font-weight: 400;
   font-style: normal;
@@ -13,7 +13,7 @@
 
 body {
   margin: 0;
-  font-family: 'Cafe24Supermagic', sans-serif;
+  font-family: 'Cafe24SupermagicBold', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

@@ -8,7 +8,7 @@ import { createTheme, ThemeProvider } from '@mui/material/styles';
 
 const theme = createTheme({
   typography: {
-    fontFamily: "'Cafe24Supermagic', sans-serif",
+    fontFamily: "'Cafe24SupermagicBold', sans-serif",
   },
 });
 
