@@ -32,17 +32,9 @@ function Header() {
       </div>
 
       <div className="header-right">
-        {/* {user ? (
-          <button className="login" onClick={handleLogout}>
-            <span className="icon">🔐</span>
-            <span className="label">로그아웃</span>
-          </button>
-        ) : ( */}
         <Link to="#" className="login">
-          <span className="icon">🔓</span>
           <span className="label">로그인</span>
         </Link>
-        {/* )} */}
 
         {/* <button className="alarm-btn">
           <span className="icon">🔔</span>
