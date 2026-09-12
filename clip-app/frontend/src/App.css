@@ -185,9 +185,17 @@
     gap: 0.5rem;
   }
 
+  .search-controls .search-button {
+    width: fit-content;
+    max-width: 100%;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
   /* 검색 옵션 행 전체 너비를 60%로 제한하여 입력창들을 콤팩트하게 밀착 */
   .search-controls .search-controls-group {
     width: 60%;
+    margin-inline: auto;
     gap: 0;
     column-gap: 0;
   }
