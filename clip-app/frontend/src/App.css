@@ -93,6 +93,13 @@
   margin-bottom: 20px;
 }
 
+.search-options-title {
+  width: 100%;
+  margin: 0 auto 1rem;
+  padding: 0 1rem;
+  box-sizing: border-box;
+}
+
 .search-options-section .search-option-field {
   width: 100%;
 }
@@ -168,6 +175,11 @@
 
 /* 검색 옵션 섹션의 PC 레이아웃 조정 */
 @media (min-width: 769px) {
+  .search-options-title {
+    width: 70%;
+    max-width: 64rem;
+  }
+
   .search-controls {
     width: 70%;
     gap: 0.5rem;
