@@ -876,6 +876,7 @@ function App() {
                 </div>
               </div>
 
+              {/*
               <div className="search-controls-group search-option-row grid w-full gap-5 md:grid-cols-2">
                 <div className="param-input flex flex-col gap-2">
                   <label htmlFor="rfid">동물등록번호:</label>
@@ -889,6 +890,7 @@ function App() {
                   />
                 </div>
               </div>
+              */}
 
               <div className="search-controls-group search-option-row hidden w-full">
                 <div className="param-input flex flex-col gap-2">
