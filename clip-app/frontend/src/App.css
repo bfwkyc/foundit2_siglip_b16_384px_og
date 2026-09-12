@@ -94,7 +94,7 @@
 }
 
 .search-options-section .search-option-field {
-  /* width: 75%; */
+  width: 100%;
 }
 
 .model-selector {
@@ -173,15 +173,30 @@
     gap: 0.5rem;
   }
 
+  /* 검색 옵션 행 전체 너비를 60%로 제한하여 입력창들을 콤팩트하게 밀착 */
   .search-controls .search-controls-group {
-    gap: 0.5rem;
+    width: 60%;
+    gap: 0;
+    column-gap: 0;
   }
 
-  .search-controls .param-input {
-    gap: 0;
+  /* 축종/품종 내부 열 간격도 0으로 밀착 */
+  .search-controls .search-controls-group .grid {
+    column-gap: 0;
+  }
+
+  /* 각 입력창이 param-input 칸을 100% 채워 내부 빈틈 제거 */
+  .search-controls .search-option-field {
+    width: 100%;
+  }
+
+  /* 4행 동물등록번호를 3열 그리드로 맞춰 다른 행의 1칸(20%) 너비와 일치 */
+  .search-controls .search-controls-group.md\:grid-cols-2 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .search-controls .search-controls-group:first-child .grid {
+    width: 100%;
     gap: 0;
   }
 
