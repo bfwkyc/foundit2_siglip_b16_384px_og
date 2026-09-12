@@ -254,7 +254,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
           <div className="result-actions">
             {/* animal.go.kr 상세 페이지로 이동하는 버튼 추가 */}
             <button
-              className="btn-primary view-external-details-btn"
+              className="view-external-details-btn"
               onClick={() =>
                 window.open(
                   `https://www.animal.go.kr/front/awtis/public/publicDtl.do?desertionNo=${desertionno}`,
@@ -268,7 +268,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
             {/* Link 대신 버튼으로 변경하고 handleViewDetailInOurSystem 함수 사용 */}
             <button
               onClick={handleViewDetailInOurSystem}
-              className="btn-primary view-details-btn"
+              className="view-details-btn"
             >
               상세 정보 보기 (우리 시스템)
             </button>
@@ -278,7 +278,7 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
           id && ( // 로컬 DB 결과의 경우 id 사용
             <div className="result-actions">
               <button
-                className="btn-primary view-details-btn"
+                className="view-details-btn"
                 onClick={() => onViewDetails && onViewDetails(id, similarity)}
               >
                 상세 정보 보기
@@ -524,13 +524,10 @@ const ResultView = ({ results, processingTime, searchType = "local" }) => {
     );
   }
 
-  const resultTitle =
-    searchType === "public" ? "찾았어요!" : "실종 동물 찾기 결과";
-
   return (
     <div className="results-container">
       <div className="results-header">
-        <h2>{resultTitle}</h2>
+        <h2>{searchType === "public" ? "찾았어요!" : ".."}</h2>
         {/* {processingTime !== null && (
           <p className="processing-time">
             처리 시간: {processingTime.toFixed(2)} ms
