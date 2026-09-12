@@ -710,7 +710,6 @@ function App() {
 
           {/* 검색 옵션 섹션 */}
           <section className="search-options-section">
-            <h2 className="ml-[80px]">검색 옵션</h2>
             {/* 기존 ImageUpload 컴포넌트는 AnimalRegistrationCard로 이동했으므로 여기서는 제거하거나 주석 처리 */}
             {/* <ImageUpload onImageSelected={handleImageSelectedForUpload} isLoading={isUploading} initialPreviewUrl={imagePreviewForUpload} /> */}
 
