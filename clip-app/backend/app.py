@@ -21,6 +21,9 @@ import re
 from PIL import Image
 from siglip2_service import get_siglip2_service
 
+# app.py 자체에서 백엔드 환경 변수를 명시적으로 로드합니다.
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
 # 로깅 설정
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -725,7 +728,23 @@ def get_sigungu():
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 7000))
+    active_model = os.getenv(
+        'SIGLIP2_MODEL_NAME',
+        'google/siglip2-so400m-patch16-384',
+    )
+    legacy_model = os.getenv(
+        'MODEL_NAME',
+        'google/siglip-base-patch16-384',
+    )
     # 서버 실행
     logger.info(f"CLIP API 서버 시작 (포트 {port})")
-    logger.info(f"모델: google/siglip-base-patch16-384, 디바이스: {clip_service.device}")
+    logger.info(
+        "활성 공공 검색 모델: %s, 임베딩 차원: 1152",
+        active_model,
+    )
+    logger.info(
+        "롤백·병행 저장 모델: %s, 디바이스: %s",
+        legacy_model,
+        clip_service.device,
+    )
     app.run(host='0.0.0.0', port=port, debug=True)

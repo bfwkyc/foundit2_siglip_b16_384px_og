@@ -69,7 +69,7 @@ class CLIPService:
         # 환경 변수 사용 코드는 주석 처리하거나 삭제합니다.
         model_name = os.getenv("MODEL_NAME", "google/siglip-base-patch16-384") # 환경 변수에서 모델 이름 로드
         # model_name = os.getenv("MODEL_NAME", "openai/clip-vit-large-patch14")
-        logger.info(f"Loading CLIP model: {model_name}")
+        logger.info(f"Loading legacy SigLIP 1 model: {model_name}")
         try:
             # CPU 사용 명시 (GPU 사용 시 수정 필요)
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -83,7 +83,7 @@ class CLIPService:
             ).to(self.device)
             self.processor = AutoProcessor.from_pretrained(model_name) # CLIPProcessor -> AutoProcessor
             self.model.eval()  # 평가 모드로 설정
-            logger.info("CLIP model and processor loaded successfully.")
+            logger.info("Legacy SigLIP 1 model and processor loaded successfully.")
             
             # Supabase 클라이언트를 인스턴스 변수로 할당
             self.supabase = supabase
@@ -612,4 +612,8 @@ class NumpyArrayEncoder(json.JSONEncoder):
             return obj.tolist()
         return json.JSONEncoder.default(self, obj)
 
-logger.info(f"모델: {clip_service.model.__class__.__name__}, 디바이스: {clip_service.device}")
+logger.info(
+    "Legacy SigLIP 1 singleton ready: model=%s device=%s",
+    clip_service.model.__class__.__name__,
+    clip_service.device,
+)
