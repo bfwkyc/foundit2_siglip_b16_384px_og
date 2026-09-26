@@ -108,7 +108,12 @@ export const getResultDetails = async (resultId) => {
 };
 
 // 공공 DB에서 유기동물 검색
-export const searchPublicAnimals = async (embedding, sido, threshold, animalType) => {
+export const searchPublicAnimals = async (
+  embedding,
+  sido,
+  _clientThreshold,
+  animalType,
+) => {
   // const formData = new FormData(); // FormData를 사용하지 않음
   // formData.append('image', imageFile); // 이미지 파일 대신 임베딩 직접 전송
   
@@ -119,9 +124,6 @@ export const searchPublicAnimals = async (embedding, sido, threshold, animalType
   // sido 값이 정의되어 있고 null이 아닐 때만 payload에 추가 (빈 문자열 ''도 유효한 값으로 전송)
   if (sido !== undefined && sido !== null) {
     payload.sido = sido; // 백엔드에서 받을 키 이름 (예: 'sido')
-  }
-  if (threshold !== undefined && threshold !== null) {
-    payload.match_threshold = threshold; // 백엔드에서 받을 키 이름 (예: 'match_threshold')
   }
   // animalType 값이 정의되어 있고 null이 아닐 때만 payload에 추가 (빈 문자열 ''도 유효한 값으로 전송)
   if (animalType !== undefined && animalType !== null) {

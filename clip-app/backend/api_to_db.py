@@ -1,7 +1,9 @@
 # Backend script to fetch data from public API, process it, and store in Supabase DB.
 # Placeholder for now. 
+# num_of_rows
 
 import os
+import atexit
 import requests
 from dotenv import load_dotenv
 from supabase import create_client, Client
@@ -14,9 +16,23 @@ from requests.adapters import HTTPAdapter
 from urllib3.poolmanager import PoolManager
 import logging # 로깅 라이브러리 추가
 import traceback # 스택 트레이스 로깅을 위해 추가
+import time
+from siglip2_service import get_siglip2_service
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+SCRIPT_START_TIME = time.perf_counter()
+
+
+def log_script_elapsed_time() -> None:
+    elapsed_seconds = time.perf_counter() - SCRIPT_START_TIME
+    logging.info(
+        "api_to_db.py total elapsed time: %.2f seconds",
+        elapsed_seconds,
+    )
+
+
+atexit.register(log_script_elapsed_time)
 
 # Custom HTTPAdapter to force TLS version and adjust ciphers
 class CustomTLSAdapter(HTTPAdapter):
@@ -47,6 +63,7 @@ PUBLIC_API_SERVICE_KEY = os.environ.get("PUBLIC_API_SERVICE_KEY")
 MODEL_NAME = os.environ.get("MODEL_NAME") # Already in .env, will be used for CLIP
 
 TARGET_TABLE_NAME = "api_animal_data_siglip_b_16_384px" # 대상 테이블 이름 변경
+PUBLIC_API_NUM_ROWS_ENV = "PUBLIC_API_NUM_ROWS"
 
 # Initialize Supabase client
 supabase: Client | None = None
@@ -66,22 +83,29 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 logging.info(f"Using device: {device}")
 clip_processor = None
 clip_model = None
+siglip2_service = None
 try:
     clip_processor = AutoProcessor.from_pretrained(MODEL_NAME)
     clip_model = AutoModel.from_pretrained(MODEL_NAME).to(device)
     logging.info(f"CLIP model {MODEL_NAME} loaded successfully on {device}.")
+
+    if device != "cuda":
+        raise RuntimeError("api_to_db.py requires CUDA for SigLIP 2 dual embedding generation.")
+    siglip2_service = get_siglip2_service()
+    logging.info("SigLIP 2 service loaded for dual embedding generation.")
 except Exception as e:
     logging.error(f"Error loading CLIP model: {e}")
     logging.error(traceback.format_exc())
     clip_processor = None
     clip_model = None
+    siglip2_service = None
 
 logging.info("Environment variables loaded.")
 if not all([SUPABASE_URL, SUPABASE_KEY, PUBLIC_API_SERVICE_KEY, MODEL_NAME]):
     logging.warning("One or more environment variables are missing. Please check your .env file.")
 else:
     logging.info(f"Supabase URL: {SUPABASE_URL[:30]}...")
-    logging.info(f"Public API Service Key: {PUBLIC_API_SERVICE_KEY[:10]}...")
+    logging.info("Public API Service Key: configured")
     logging.info(f"CLIP Model Name: {MODEL_NAME}")
     logging.info(f"Target Supabase table: {TARGET_TABLE_NAME}")
 
@@ -151,7 +175,9 @@ def process_animal_data(api_item):
         image_response = session.get(image_url, stream=True, timeout=10)
         image_response.raise_for_status()
         image = Image.open(image_response.raw).convert("RGB")
-        
+        embedding_total_ms = 0.0
+        popfile1_embedding_start = time.perf_counter()
+
         with torch.no_grad():
             inputs = clip_processor(text=None, images=image, return_tensors="pt", padding=True)
             inputs = {k: v.to(device) for k, v in inputs.items()}
@@ -165,6 +191,44 @@ def process_animal_data(api_item):
         embedding_dimension = len(embedding)
         processed_data['image_embedding'] = embedding
         logging.info(f"Successfully generated embedding for desertion_no: {processed_data.get('desertion_no')}. Dimension: {embedding_dimension}")
+
+        processed_data['image_embedding_siglip2'] = None
+        processed_data['image_embedding_siglip2_status'] = 'pending'
+        processed_data['image_embedding_siglip2_error'] = None
+        processed_data['image_embedding_siglip2_created_at'] = None
+        try:
+            siglip2_embedding = siglip2_service.generate_image_embedding_from_image(image)
+            processed_data['image_embedding_siglip2'] = siglip2_embedding.tolist()
+            processed_data['image_embedding_siglip2_status'] = 'completed'
+            processed_data['image_embedding_siglip2_created_at'] = (
+                datetime.datetime.now(datetime.timezone.utc).isoformat()
+            )
+            logging.info(
+                f"Successfully generated SigLIP 2 embedding for "
+                f"desertion_no: {processed_data.get('desertion_no')}. "
+                f"Dimension: {len(processed_data['image_embedding_siglip2'])}"
+            )
+        except Exception as siglip2_error:
+            logging.error(
+                f"Failed to generate SigLIP 2 popfile1 embedding for "
+                f"desertion_no: {processed_data.get('desertion_no')}: "
+                f"{siglip2_error}"
+            )
+            logging.error(traceback.format_exc())
+            processed_data['image_embedding_siglip2_status'] = 'failed'
+            processed_data['image_embedding_siglip2_error'] = (
+                f"{type(siglip2_error).__name__}: {siglip2_error}"
+            )[:2000]
+
+        popfile1_embedding_ms = (
+            time.perf_counter() - popfile1_embedding_start
+        ) * 1000
+        embedding_total_ms += popfile1_embedding_ms
+        logging.info(
+            f"Embedding time for popfile1, desertion_no: "
+            f"{processed_data.get('desertion_no')}: "
+            f"{popfile1_embedding_ms:.2f} ms"
+        )
 
         # popfile2 임베딩은 신규 API 데이터 저장 시 함께 생성합니다.
         # popfile2 처리 실패가 popfile1 기반 데이터 저장까지 중단시키지 않도록
@@ -181,7 +245,13 @@ def process_animal_data(api_item):
                 f"No image URL (popfile2) for desertion_no: "
                 f"{processed_data.get('desertion_no')}"
             )
+            processed_data['image_embedding_2_siglip2_status'] = 'failed'
+            processed_data['image_embedding_2_siglip2_error'] = (
+                'popfile2 URL is missing'
+            )
+            processed_data['image_embedding_2_siglip2_created_at'] = None
         else:
+            popfile2_embedding_start = time.perf_counter()
             try:
                 logging.info(
                     f"Generating popfile2 embedding for desertion_no: "
@@ -222,6 +292,42 @@ def process_animal_data(api_item):
                     )
 
                 processed_data['image_embedding_2'] = popfile2_embedding
+                processed_data['image_embedding_2_siglip2'] = None
+                processed_data['image_embedding_2_siglip2_status'] = 'pending'
+                processed_data['image_embedding_2_siglip2_error'] = None
+                processed_data['image_embedding_2_siglip2_created_at'] = None
+                try:
+                    siglip2_embedding_2 = (
+                        siglip2_service.generate_image_embedding_from_image(
+                            popfile2_image
+                        )
+                    )
+                    processed_data['image_embedding_2_siglip2'] = (
+                        siglip2_embedding_2.tolist()
+                    )
+                    processed_data['image_embedding_2_siglip2_status'] = 'completed'
+                    processed_data['image_embedding_2_siglip2_created_at'] = (
+                        datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    )
+                    logging.info(
+                        f"Successfully generated SigLIP 2 embedding for "
+                        f"popfile2, desertion_no: "
+                        f"{processed_data.get('desertion_no')}. Dimension: "
+                        f"{len(processed_data['image_embedding_2_siglip2'])}"
+                    )
+                except Exception as siglip2_error:
+                    logging.error(
+                        f"Failed to generate SigLIP 2 popfile2 embedding for "
+                        f"desertion_no: "
+                        f"{processed_data.get('desertion_no')}: "
+                        f"{siglip2_error}"
+                    )
+                    logging.error(traceback.format_exc())
+                    processed_data['image_embedding_2_siglip2_status'] = 'failed'
+                    processed_data['image_embedding_2_siglip2_error'] = (
+                        f"{type(siglip2_error).__name__}: {siglip2_error}"
+                    )[:2000]
+
                 processed_data['image_embedding_2_status'] = 'completed'
                 processed_data['image_embedding_2_created_at'] = (
                     datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -244,6 +350,21 @@ def process_animal_data(api_item):
                 )
                 logging.error(traceback.format_exc())
 
+            popfile2_embedding_ms = (
+                time.perf_counter() - popfile2_embedding_start
+            ) * 1000
+            embedding_total_ms += popfile2_embedding_ms
+            logging.info(
+                f"Embedding time for popfile2, desertion_no: "
+                f"{processed_data.get('desertion_no')}: "
+                f"{popfile2_embedding_ms:.2f} ms"
+            )
+
+        logging.info(
+            f"Total embedding time for desertion_no: "
+            f"{processed_data.get('desertion_no')}: "
+            f"{embedding_total_ms:.2f} ms"
+        )
         return processed_data
 
     except requests.exceptions.RequestException as e:
@@ -288,28 +409,38 @@ def save_to_supabase(animal_data_with_embedding):
         
         # Check if response.data is not empty, meaning the record exists
         if response.data:
-            popfile2_update = {}
+            existing_row_update = {
+                'api_data_retrieved_at': datetime.datetime.now(
+                    datetime.timezone.utc
+                ).isoformat(),
+                'db_updated_at': datetime.datetime.now(
+                    datetime.timezone.utc
+                ).isoformat(),
+            }
             for key in [
+                'image_embedding_siglip2',
+                'image_embedding_siglip2_status',
+                'image_embedding_siglip2_error',
+                'image_embedding_siglip2_created_at',
                 'image_embedding_2',
+                'image_embedding_2_siglip2',
                 'image_embedding_2_status',
                 'image_embedding_2_error',
                 'image_embedding_2_created_at',
+                'image_embedding_2_siglip2_status',
+                'image_embedding_2_siglip2_error',
+                'image_embedding_2_siglip2_created_at',
             ]:
                 if key in animal_data_with_embedding:
-                    popfile2_update[key] = animal_data_with_embedding[key]
+                    existing_row_update[key] = animal_data_with_embedding[key]
 
-            if popfile2_update:
+            if existing_row_update:
                 supabase.table(TARGET_TABLE_NAME).update(
-                    popfile2_update
+                    existing_row_update
                 ).eq('desertionno', desertion_no_to_check).execute()
                 logging.info(
                     f"Data for desertion_no {desertion_no_to_check} already exists. "
-                    f"Updated popfile2 embedding status."
-                )
-            else:
-                logging.info(
-                    f"Data for desertion_no {desertion_no_to_check} already exists "
-                    f"in {TARGET_TABLE_NAME}. Skipping."
+                    f"Updated embeddings and synchronization timestamps."
                 )
             return True
 
@@ -332,9 +463,17 @@ def save_to_supabase(animal_data_with_embedding):
                 'db_updated_at',
                 'image_embedding',
                 'image_embedding_2',
+                'image_embedding_siglip2',
+                'image_embedding_2_siglip2',
                 'image_embedding_2_status',
                 'image_embedding_2_error',
                 'image_embedding_2_created_at',
+                'image_embedding_siglip2_status',
+                'image_embedding_siglip2_error',
+                'image_embedding_siglip2_created_at',
+                'image_embedding_2_siglip2_status',
+                'image_embedding_2_siglip2_error',
+                'image_embedding_2_siglip2_created_at',
             ]:
                 db_column_name = py_key # 이 컬럼들은 Python snake_case와 DB 컬럼명이 동일
             else:
@@ -359,7 +498,24 @@ def save_to_supabase(animal_data_with_embedding):
         logging.error(traceback.format_exc())
         return False
 
-def fetch_recent_animals(api_key, num_of_rows=150):
+def get_public_api_num_rows() -> int:
+    """Return the public API row count from the environment."""
+    raw_value = os.getenv(PUBLIC_API_NUM_ROWS_ENV, "10")
+    try:
+        num_of_rows = int(raw_value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{PUBLIC_API_NUM_ROWS_ENV} must be an integer: {raw_value}"
+        ) from exc
+
+    if num_of_rows < 1:
+        raise ValueError(
+            f"{PUBLIC_API_NUM_ROWS_ENV} must be greater than 0: {num_of_rows}"
+        )
+    return num_of_rows
+
+
+def fetch_recent_animals(api_key, num_of_rows=None):
     """
     Fetches the most recently registered lost animals from the public API.
 
@@ -370,6 +526,9 @@ def fetch_recent_animals(api_key, num_of_rows=150):
     Returns:
         list: A list of animal items if successful, None otherwise.
     """
+    if num_of_rows is None:
+        num_of_rows = get_public_api_num_rows()
+
     logging.info(f"Fetching {num_of_rows} recent animals from public API.")
     base_url = "https://apis.data.go.kr/1543061/abandonmentPublicService_v2/abandonmentPublic_v2"
     params = {
@@ -428,6 +587,10 @@ def main():
 
     if not clip_model or not clip_processor:
         logging.error("CLIP model/processor not loaded. Exiting script.")
+        return
+
+    if not siglip2_service:
+        logging.error("SigLIP 2 service not loaded. Exiting script.")
         return
 
     if not PUBLIC_API_SERVICE_KEY:
