@@ -470,6 +470,73 @@ class CLIPService:
         }
         return results, query_info
 
+    def search_public_api_by_embedding_siglip2(
+        self,
+        query_embedding: List[float],
+        sido_code: Optional[str] = None,
+        animal_type: Optional[str] = None,
+        match_threshold: float = 0.1,
+        match_count: int = 10000,
+    ) -> Tuple[List[Dict], Dict]:
+        """Search the SigLIP 2 vector columns without changing the v1 path."""
+        start_time = time.perf_counter()
+
+        if not isinstance(query_embedding, list) or len(query_embedding) != 1152:
+            raise ValueError("SigLIP 2 query embedding must be a 1152-item list.")
+        if not np.isfinite(np.asarray(query_embedding, dtype=np.float32)).all():
+            raise ValueError("SigLIP 2 query embedding contains NaN or Inf.")
+
+        actual_sido_prefix = None
+        if sido_code and self.sido_map:
+            actual_sido_prefix = self.sido_map.get(sido_code)
+            if not actual_sido_prefix:
+                logger.warning(
+                    "Sido code %s was not found. Searching all regions.",
+                    sido_code,
+                )
+        elif sido_code:
+            logger.warning(
+                "Sido map is unavailable for code %s. Searching all regions.",
+                sido_code,
+            )
+
+        rpc_function_name = "match_api_animal_data_siglip2"
+        params = {
+            "query_embedding": query_embedding,
+            "match_threshold": float(match_threshold),
+            "match_count": int(match_count),
+            "p_org_name_prefix": actual_sido_prefix,
+            "p_animal_type": animal_type,
+        }
+
+        logger.info(
+            "Calling SigLIP 2 RPC '%s' with threshold=%s count=%s",
+            rpc_function_name,
+            params["match_threshold"],
+            params["match_count"],
+        )
+
+        response = self.supabase.rpc(rpc_function_name, params).execute()
+        results = response.data or []
+        processing_time_ms = (time.perf_counter() - start_time) * 1000
+
+        query_info = {
+            "sido_code_sent": sido_code,
+            "sido_org_name_prefix_used": actual_sido_prefix,
+            "animal_type_sent": animal_type,
+            "match_threshold": float(match_threshold),
+            "match_count": int(match_count),
+            "embedding_dim_assumed": 1152,
+            "model_name_used_for_embedding": os.getenv(
+                "SIGLIP2_MODEL_NAME",
+                "google/siglip2-so400m-patch16-384",
+            ),
+            "embedding_model_version": "siglip2",
+            "results_count": len(results),
+            "processing_time_ms": processing_time_ms,
+        }
+        return results, query_info
+
     def get_embedding_details_by_id(self, result_id: int) -> Optional[Dict]:
         """ID를 사용하여 Supabase에서 특정 임베딩의 상세 정보 조회 (image_url 포함)"""
         try:

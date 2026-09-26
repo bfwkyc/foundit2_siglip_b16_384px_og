@@ -6,8 +6,9 @@ import logging
 import traceback
 import json
 import time
+import math
 from datetime import datetime
-from clip_service import CLIPService
+from clip_service import clip_service
 # from clip_service import supabase # supabase 객체를 직접 사용하려면 주석 해제 또는 clip_service.supabase 사용
 import tempfile
 from dotenv import load_dotenv
@@ -17,6 +18,8 @@ import hashlib
 import uuid
 from io import BytesIO
 import re
+from PIL import Image
+from siglip2_service import get_siglip2_service
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -52,14 +55,37 @@ ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg'}
 # 앱 설정
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 최대 16MB 파일 허용
 
-# CLIP 서비스 초기화
-clip_service = CLIPService()
+# SigLIP 1 CLIPService singleton is imported from clip_service.
+siglip2_service_instance = None
+
+
+def get_siglip2_embedding_service():
+    """Return the lazy-loaded SigLIP 2 service singleton."""
+    global siglip2_service_instance
+    if siglip2_service_instance is None:
+        siglip2_service_instance = get_siglip2_service()
+    return siglip2_service_instance
 
 def allowed_file(filename):
     """
     허용된 파일 확장자인지 확인
     """
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+
+def parse_embedding_value(value, field_name):
+    """Convert a Supabase vector response into a Python list."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{field_name} 데이터 변환 실패") from exc
+
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"{field_name} 데이터 형식이 올바르지 않습니다.")
+    return value
 
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -294,7 +320,7 @@ def search_public_animals():
     query_embedding = data.get('embedding')
     sido_code = data.get('sido')  # 프론트엔드에서 'sido'로 보냄
     animal_type = data.get('animal_type') # '축종' 필터 파라미터 추가
-    match_threshold = data.get('match_threshold', 0.1) # 기본값 설정
+    configured_threshold = os.getenv('SIGLIP2_MATCH_THRESHOLD', '0.1')
     match_count = data.get('match_count', 10000) # match_count 기본값을 10000으로 수정
 
     # query_embedding 타입 확인 및 검증 강화
@@ -306,16 +332,37 @@ def search_public_animals():
         logger.warning("Search public animals: Embedding list is empty.")
         return jsonify({'error': '이미지 임베딩이 비어 있습니다.'}), 400
 
+    if len(query_embedding) != 1152:
+        logger.warning(
+            "Search public animals: Expected 1152 dimensions, got %s.",
+            len(query_embedding),
+        )
+        return jsonify({
+            'error': 'SigLIP 2 이미지 임베딩은 1,152차원이어야 합니다.'
+        }), 400
+
+    try:
+        if not all(math.isfinite(float(value)) for value in query_embedding):
+            raise ValueError("Embedding contains NaN or Inf")
+    except (TypeError, ValueError):
+        logger.warning("Search public animals: Embedding contains invalid values.")
+        return jsonify({
+            'error': '이미지 임베딩에 유효하지 않은 값이 포함되어 있습니다.'
+        }), 400
+
     # sido_code는 필수가 아닐 수 있으므로, 없으면 None 또는 빈 문자열로 처리
     if sido_code == "": # 프론트엔드에서 '전체'의 경우 빈 문자열로 올 수 있음
         sido_code = None
 
     try:
-        # match_threshold 타입을 float으로 변환 시도
-        match_threshold = float(match_threshold)
-    except ValueError:
-        logger.warning(f"Search public animals: Invalid match_threshold value: {match_threshold}")
-        return jsonify({'error': '유효하지 않은 유사도 임계값입니다.'}), 400
+        # 임계값은 클라이언트 입력이 아닌 백엔드 환경 변수만 사용합니다.
+        match_threshold = float(configured_threshold)
+    except (TypeError, ValueError):
+        logger.error(
+            "Invalid SIGLIP2_MATCH_THRESHOLD configuration: %s",
+            configured_threshold,
+        )
+        return jsonify({'error': '서버의 SigLIP 2 유사도 임계값 설정이 올바르지 않습니다.'}), 500
 
     # 모델 차원 (SigLIP B/16 @384px는 768차원)
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
@@ -324,16 +371,13 @@ def search_public_animals():
     logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}")
 
     try:
-        # CLIPService를 통해 Supabase RPC 함수 호출 (임베딩 직접 전달)
-        # clip_service.search_public_api_by_embedding 함수가 있다고 가정
-        # 이 함수는 내부적으로 Supabase RPC (예: match_api_animal_data_siglip_b_16_384px)를 호출해야 함
-        results, query_info = clip_service.search_public_api_by_embedding(
+        # SigLIP 2 전용 RPC를 호출하며 기존 SigLIP 1 검색 경로는 보존합니다.
+        results, query_info = clip_service.search_public_api_by_embedding_siglip2(
             query_embedding=query_embedding,
             sido_code=sido_code,
             animal_type=animal_type, # animal_type 파라미터 전달
             match_threshold=match_threshold,
             match_count=match_count
-            # embedding_dim=embedding_dim # RPC 함수 시그니처에 따라 필요시 전달
         )
         
         processing_time_ms = (time.time() - start_time) * 1000
@@ -427,7 +471,7 @@ def upload_user_image():
         supabase_client = clip_service.get_supabase_client()
         
         existing_image_query = supabase_client.table('upload_user_siglip_b_16_384px') \
-                                       .select('user_image_id, image_embedding') \
+                                       .select('user_image_id, image_embedding, image_embedding_siglip2') \
                                        .eq('image_hash', image_hash) \
                                        .execute()
 
@@ -437,25 +481,50 @@ def upload_user_image():
             existing_image_data = existing_image_query.data[0]
             user_image_id = existing_image_data['user_image_id']
             
-            image_embedding_from_db = existing_image_data.get('image_embedding')
-            if isinstance(image_embedding_from_db, str):
-                logger.warning(f"Existing embedding is not a list type: {type(image_embedding_from_db)}. Attempting to convert.")
+            try:
+                image_embedding = parse_embedding_value(
+                    existing_image_data.get('image_embedding'),
+                    '기존 SigLIP 1 임베딩',
+                )
+                siglip2_embedding = parse_embedding_value(
+                    existing_image_data.get('image_embedding_siglip2'),
+                    '기존 SigLIP 2 임베딩',
+                )
+            except ValueError as embedding_error:
+                logger.error(str(embedding_error))
+                return jsonify({'error': str(embedding_error)}), 500
+
+            if siglip2_embedding is None:
                 try:
-                    image_embedding = json.loads(image_embedding_from_db)
-                except json.JSONDecodeError:
-                    logger.error(f"Failed to decode existing image embedding string: {image_embedding_from_db}")
-                    return jsonify({'error': '기존 임베딩 데이터 변환 실패'}), 500
-            elif isinstance(image_embedding_from_db, list):
-                image_embedding = image_embedding_from_db
-            else:
-                logger.error(f"Unexpected type for existing image embedding: {type(image_embedding_from_db)}")
-                image_embedding = None 
+                    image = Image.open(BytesIO(image_bytes)).convert("RGB")
+                    siglip2_embedding = (
+                        get_siglip2_embedding_service()
+                        .generate_image_embedding_from_image(image)
+                        .tolist()
+                    )
+                    supabase_client.table('upload_user_siglip_b_16_384px') \
+                        .update({'image_embedding_siglip2': siglip2_embedding}) \
+                        .eq('user_image_id', user_image_id) \
+                        .execute()
+                    logger.info(
+                        "Generated missing SigLIP 2 embedding for duplicate "
+                        f"user_image_id: {user_image_id}"
+                    )
+                except Exception as siglip2_error:
+                    logger.error(
+                        "Failed to generate missing SigLIP 2 embedding for "
+                        f"user_image_id {user_image_id}: {siglip2_error}"
+                    )
+                    logger.error(traceback.format_exc())
+                    return jsonify({
+                        'error': '중복 이미지의 SigLIP 2 임베딩 생성에 실패했습니다.'
+                    }), 500
 
             logger.info(f"Duplicate image detected. Returning existing user_image_id: {user_image_id}")
             return jsonify({
                 'message': '중복된 이미지입니다. 기존 정보를 사용합니다.',
                 'user_image_id': user_image_id,
-                'embedding': image_embedding,
+                'embedding': siglip2_embedding,
                 'is_duplicate': True 
             }), 200
 
@@ -485,6 +554,20 @@ def upload_user_image():
             logger.error("Failed to generate embedding for new image.")
             return jsonify({'error': '이미지 임베딩 생성에 실패했습니다.'}), 500
 
+        try:
+            image = Image.open(BytesIO(image_bytes)).convert("RGB")
+            new_siglip2_embedding = (
+                get_siglip2_embedding_service()
+                .generate_image_embedding_from_image(image)
+                .tolist()
+            )
+        except Exception as siglip2_error:
+            logger.error(f"Failed to generate SigLIP 2 embedding: {siglip2_error}")
+            logger.error(traceback.format_exc())
+            return jsonify({
+                'error': 'SigLIP 2 이미지 임베딩 생성에 실패했습니다.'
+            }), 500
+
         # 4. 새로운 user_image_id 생성 (UUID 사용)
         new_user_image_id = str(uuid.uuid4())
         logger.info(f"New image. Generated user_image_id: {new_user_image_id}")
@@ -496,6 +579,7 @@ def upload_user_image():
             'user_image_id': new_user_image_id,
             'image_hash': image_hash,
             'image_embedding': new_image_embedding,
+            'image_embedding_siglip2': new_siglip2_embedding,
             'original_filename': filename,
             'uploaded_at': datetime.utcnow().isoformat(),
             'stored_image_path': storage_path 
@@ -510,7 +594,7 @@ def upload_user_image():
             return jsonify({
                 'message': '이미지가 성공적으로 업로드되고 처리되었습니다.',
                 'user_image_id': new_user_image_id,
-                'embedding': new_image_embedding,
+                'embedding': new_siglip2_embedding,
                 'is_duplicate': False
             }), 201
         else:
