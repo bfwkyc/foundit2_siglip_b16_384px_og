@@ -1,0 +1,6 @@
+# WSL2 Ubuntu + NVIDIA RTX 5070 GPU runtime
+--index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+torchaudio==2.11.0+cu128
+protobuf==7.36.2
