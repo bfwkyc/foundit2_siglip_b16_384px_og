@@ -92,10 +92,21 @@ def health_check():
     """
     서버 상태 확인 엔드포인트
     """
+    active_model = os.getenv(
+        'SIGLIP2_MODEL_NAME',
+        'google/siglip2-so400m-patch16-384',
+    )
+    legacy_model = os.getenv(
+        'MODEL_NAME',
+        'google/siglip-base-patch16-384',
+    )
     return jsonify({
         'status': 'ok',
-        'model': 'google/siglip-base-patch16-384',
-        'device': clip_service.device
+        'model': active_model,
+        'active_model': active_model,
+        'legacy_model': legacy_model,
+        'embedding_dim': 1152,
+        'device': clip_service.device,
     })
 
 @app.route('/api/models', methods=['GET'])
@@ -103,9 +114,20 @@ def get_models():
     """
     사용 가능한 모델 목록 반환
     """
+    active_model = os.getenv(
+        'SIGLIP2_MODEL_NAME',
+        'google/siglip2-so400m-patch16-384',
+    )
+    legacy_model = os.getenv(
+        'MODEL_NAME',
+        'google/siglip-base-patch16-384',
+    )
     return jsonify({
-        'models': ['google/siglip-base-patch16-384'],
-        'default': 'google/siglip-base-patch16-384'
+        'models': [active_model],
+        'default': active_model,
+        'active_model': active_model,
+        'legacy_model': legacy_model,
+        'embedding_dim': 1152,
     })
 
 @app.route('/api/embed', methods=['POST'])
