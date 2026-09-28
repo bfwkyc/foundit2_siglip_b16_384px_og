@@ -1,11 +1,7 @@
-// import { useState } from 'react';
 import { Link } from 'react-router-dom';
-// import '../styles/MenuBar.css';
 import '../MenuBar.css'; // 경로 수정
 
-function MenuBar() {
-  // const [activeMenu, setActiveMenu] = useState(null);
-
+function MenuBar({ isMobileMenuOpen, onCloseMenu }) {
   const menuItems = [
     {
       title: '실종동물찾기',
@@ -52,41 +48,51 @@ function MenuBar() {
     },
   ];
 
-  return (
-    <div className="menu-bar">
-      {menuItems.map((menu, idx) => (
-        <div
-          key={idx}
-          className="menu-container"
-          // onMouseEnter={() => setActiveMenu(idx)}
-          // onMouseLeave={() => setActiveMenu(null)}
-        >
-          {menu.externalUrl ? (
-            <a
-              href={menu.externalUrl}
-              className={`menu-item ${false ? 'active' : ''}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {menu.title}
-            </a>
-          ) : (
-            <Link to={menu.path} className={`menu-item ${false ? 'active' : ''}`}>
-              {menu.title}
-            </Link>
-          )}
+  const handleMenuItemClick = () => {
+    onCloseMenu?.();
+  };
 
-          {/* {activeMenu === idx && ( */}
-          {/*   <div className="dropdown"> */}
-          {/*     {menu.sub.map((sub, subIdx) => ( */}
-          {/*       <Link to={sub.path} className="dropdown-item" key={subIdx}> */}
-          {/*         {sub.title} */}
-          {/*       </Link> */}
-          {/*     ))} */}
-          {/*   </div> */}
-          {/* )} */}
-        </div>
-      ))}
+  return (
+    <div
+      id="mobile-navigation"
+      className={`menu-bar ${isMobileMenuOpen ? "mobile-menu-open" : ""}`}
+      role="navigation"
+      aria-label="주요 메뉴"
+    >
+      <button
+        type="button"
+        className="mobile-menu-backdrop"
+        aria-label="메뉴 닫기"
+        onClick={onCloseMenu}
+      />
+      <div className="mobile-menu-drawer">
+        {menuItems.map((menu, idx) => (
+          <div
+            key={idx}
+            className="menu-container"
+          >
+            {menu.externalUrl ? (
+              <a
+                href={menu.externalUrl}
+                className="menu-item"
+                target="_blank"
+                rel="noreferrer"
+                onClick={handleMenuItemClick}
+              >
+                {menu.title}
+              </a>
+            ) : (
+              <Link
+                to={menu.path}
+                className="menu-item"
+                onClick={handleMenuItemClick}
+              >
+                {menu.title}
+              </Link>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

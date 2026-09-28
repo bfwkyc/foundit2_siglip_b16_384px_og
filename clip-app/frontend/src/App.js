@@ -148,6 +148,7 @@ function App() {
     window.matchMedia &&
       window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const resultsContainerRef = useRef(null);
 
@@ -160,6 +161,44 @@ function App() {
   const [errorMessage, setErrorMessage] = useState("");
 
   const itemsPerPage = 20;
+
+  const handleToggleMobileMenu = () => {
+    setIsMobileMenuOpen((isOpen) => !isOpen);
+  };
+
+  const handleCloseMobileMenu = () => {
+    setIsMobileMenuOpen(false);
+  };
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) {
+      return undefined;
+    }
+
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    const handleResize = () => {
+      if (window.innerWidth >= 768) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [isMobileMenuOpen]);
 
   // 페이지 변경 핸들러 함수
   const handlePageChange = (pageNumber) => {
@@ -677,8 +716,16 @@ function App() {
 
     return (
       <div className="App-container">
-        <Header />
-        <MenuBar />
+        <div className="site-navigation">
+          <Header
+            isMobileMenuOpen={isMobileMenuOpen}
+            onToggleMenu={handleToggleMobileMenu}
+          />
+          <MenuBar
+            isMobileMenuOpen={isMobileMenuOpen}
+            onCloseMenu={handleCloseMobileMenu}
+          />
+        </div>
         <main className="App-main-content">
           {error && <div className="error-message">{error}</div>}
 

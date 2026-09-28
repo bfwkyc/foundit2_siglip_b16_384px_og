@@ -84,4 +84,86 @@
     opacity: 0.65;
   }
 
-} 
+}
+
+/* Header·MenuBar 공통 색상 토큰 */
+.site-navigation {
+  --navigation-background: #fff;
+  --navigation-text: #000;
+  --navigation-border: #ddd;
+  --navigation-hover-background: #000;
+  --navigation-hover-text: #fff;
+  --navigation-active-background: #000;
+  --navigation-active-text: #fff;
+  --navigation-dropdown-background: #fff;
+}
+
+.dark-mode .site-navigation {
+  --navigation-background: #252525;
+  --navigation-text: #e0e0e0;
+  --navigation-border: #444;
+  --navigation-hover-background: #333;
+  --navigation-hover-text: #fff;
+  --navigation-active-background: #000;
+  --navigation-active-text: #fff;
+  --navigation-dropdown-background: #2c2c2c;
+}
+
+@media (prefers-color-scheme: dark) {
+  .site-navigation {
+    --navigation-background: #252525;
+    --navigation-text: #e0e0e0;
+    --navigation-border: #444;
+    --navigation-hover-background: #333;
+    --navigation-hover-text: #fff;
+    --navigation-active-background: #000;
+    --navigation-active-text: #fff;
+    --navigation-dropdown-background: #2c2c2c;
+  }
+}
+
+.site-navigation .header,
+.site-navigation .menu-bar,
+.site-navigation .mobile-menu-drawer {
+  background-color: var(--navigation-background);
+  color: var(--navigation-text);
+  border-color: var(--navigation-border);
+}
+
+.site-navigation .logo,
+.site-navigation .login,
+.site-navigation .menu-btn {
+  color: var(--navigation-text);
+}
+
+.site-navigation .menu-item {
+  background-color: var(--navigation-background);
+  color: var(--navigation-text);
+  border-color: var(--navigation-border);
+}
+
+.site-navigation .menu-item:hover,
+.site-navigation .menu-item:focus-visible {
+  background-color: var(--navigation-hover-background);
+  color: var(--navigation-hover-text);
+}
+
+.site-navigation .menu-item.active {
+  background-color: var(--navigation-active-background);
+  color: var(--navigation-active-text);
+}
+
+.site-navigation .dropdown {
+  background-color: var(--navigation-dropdown-background);
+  border-color: var(--navigation-border);
+}
+
+.site-navigation .dropdown-item {
+  color: var(--navigation-text);
+}
+
+.site-navigation .dropdown-item:hover,
+.site-navigation .dropdown-item:focus-visible {
+  background-color: var(--navigation-hover-background);
+  color: var(--navigation-hover-text);
+}
