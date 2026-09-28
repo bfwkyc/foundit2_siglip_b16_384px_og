@@ -1,3 +1,10 @@
+.site-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  --navigation-header-height: 113px;
+}
+
 .header {
   display: flex;
   justify-content: space-between;
@@ -5,9 +12,6 @@
   padding: 16px 24px;
   border-bottom: 1px solid #eee;
   background-color: white;
-  position: sticky;
-  top: 0;
-  z-index: 1000;
   gap: 16px;
 }
 
@@ -17,6 +21,7 @@
 }
 
 .menu-btn {
+  display: none;
   font-size: 24px;
   background: none;
   border: none;
@@ -27,6 +32,7 @@
 /* 가운데 영역 - 로고 */
 .header-center {
   flex: 1;
+  min-width: 0;
   display: flex;
   justify-content: center;
 }
@@ -36,10 +42,19 @@
   font-weight: bold;
   color: #000;
   text-decoration: none;
+  min-width: 0;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.logo-label-full {
+  display: inline;
+}
+
+.logo-label-short {
+  display: none;
 }
 
 .logo-image {
@@ -49,43 +64,13 @@
   flex: 0 0 auto;
 }
 
-/* 오른쪽 영역 - 로그인, 알림 */
+/* 오른쪽 영역 - 로그인 */
 .header-right {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 12px;
   white-space: nowrap;
-}
-
-.login {
-  text-decoration: none;
-  color: black;
-  font-size: 15px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.alarm-btn {
-  background: none;
-  border: none;
-  font-size: 15px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: black;
-}
-
-.icon {
-  font-size: 18px;
-}
-
-@media (max-width: 600px) {
-  .label {
-    display: none;
-  }
 }
 
 .login {
@@ -96,4 +81,62 @@
   cursor: pointer;
   font-size: 15px;
   color: black;
+  text-decoration: none;
+}
+
+@media (max-width: 767px) {
+  .site-navigation {
+    --navigation-header-height: 68px;
+  }
+
+  .header {
+    min-height: 68px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .header-left {
+    width: 44px;
+    flex: 0 0 44px;
+  }
+
+  .menu-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .logo {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 16px;
+    gap: 6px;
+  }
+
+  .logo-image {
+    width: 52px;
+    height: 52px;
+  }
+
+  .logo-label-full {
+    display: none;
+  }
+
+  .logo-label-short {
+    display: inline;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .header-right {
+    gap: 0;
+  }
+
+  .login {
+    font-size: 14px;
+  }
 }
