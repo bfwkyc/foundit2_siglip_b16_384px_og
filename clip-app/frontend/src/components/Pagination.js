@@ -1,14 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import './Pagination.css'; // 페이지네이션 스타일 import
 
+const MOBILE_BREAKPOINT = 480;
+
 const Pagination = ({ currentPage, totalPages, onPageChange }) => {
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT,
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth <= MOBILE_BREAKPOINT);
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   if (totalPages === 0) {
     return null; // 페이지가 없으면 아무것도 표시하지 않음
   }
 
   const getPageNumbers = () => {
     const pageNumbers = [];
-    const maxPagesToShow = 10; // 한 번에 보여줄 최대 페이지 번호 수
+    const maxPagesToShow = isMobile ? 5 : 10;
     const halfPagesToShow = Math.floor(maxPagesToShow / 2);
 
     if (totalPages <= maxPagesToShow) {

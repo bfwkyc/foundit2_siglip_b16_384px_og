@@ -15,7 +15,9 @@
   margin: 0 4px;
   cursor: pointer;
   border-radius: 4px;
-  transition: background-color 0.2s, color 0.2s;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
   font-size: 0.9em;
 }
 
@@ -41,6 +43,29 @@
 .pagination-button {
   user-select: none;
   -webkit-user-select: none; /* Safari */
-  -moz-user-select: none;    /* Firefox */
-  -ms-user-select: none;     /* Internet Explorer/Edge */
-} 
+  -moz-user-select: none; /* Firefox */
+  -ms-user-select: none; /* Internet Explorer/Edge */
+  white-space: nowrap;
+}
+
+/* 모바일에서는 9개 컨트롤을 한 줄에 유지하면서 화면 잘림을 방지한다. */
+@media (max-width: 480px) {
+  .pagination-controls {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 7px;
+    padding: 16px 0;
+    overflow: hidden;
+  }
+
+  .pagination-button {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 6px;
+    font-size: 0.82em;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+}
