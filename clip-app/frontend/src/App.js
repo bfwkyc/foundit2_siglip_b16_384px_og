@@ -159,7 +159,7 @@ function App() {
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  const itemsPerPage = 10;
+  const itemsPerPage = 20;
 
   // 페이지 변경 핸들러 함수
   const handlePageChange = (pageNumber) => {
