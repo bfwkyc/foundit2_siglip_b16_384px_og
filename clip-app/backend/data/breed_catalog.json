@@ -1,6 +1,6 @@
 {
-  "catalog_version": "2026-11-01.1",
-  "breed_mapping_version": "2026-11-01.1",
+  "catalog_version": "2026-11-01.2",
+  "breed_mapping_version": "2026-11-01.2",
   "prompt_catalog_version": null,
   "description": "공공 유기동물 API 품종 코드의 정규화 카탈로그. 원본은 breed_source/, 근거는 참고 문서/reports/261031_품종_정규화_검증_보고서.md와 261101_품종_정규화_검증_보고서_2라운드.md, 검사는 breed_catalog_check.py.",
   "rules": {
@@ -15,7 +15,7 @@
     "normalized_breed_code": "같은 품종을 가리키는 원본 코드(중복 코드·표기 변형)는 하나로 합친다. 대문자 스네이크에 축종 접두어 DOG_·CAT_·OTHER_를 붙인다. 포괄명은 <접두어>_<이름>_UNSPECIFIED, 행정 분류와 인정된 품종이 없는 항목은 UNMAPPED_로 시작한다.",
     "normalized_name_ko": "화면용 한국어 이름. 원본 이름 중에서만 고르고 새 표기를 만들지 않는다(2026-11-01 사용자 결정).",
     "canonical_english_name": "공인 단체(개 FCI·AKC·Royal Kennel Club·UKC, 고양이 CFA·TICA·FIFe·WCF) 다수가 쓰는 이름. 동수면 FCI(개)·CFA(고양이) 이름. 다수 이름이 다른 품종을 가리키는 000008 아메리칸 아키다·000198 하바나 브라운은 FCI·CFA 이름을 쓴다. 대소문자·악센트·문장부호·어순만 다른 이름은 같은 이름으로 센다. 다른 공식 이름은 english_aliases에 둔다(2026-11-01 사용자 결정).",
-    "normalized_breed_group_code": "검색 그룹. 같은 품종의 크기·털 변종은 한 그룹으로 묶되, 개는 AKC와 Royal Kennel Club이 모두 따로 인정하면(고양이는 CFA와 TICA) 그룹을 나눈다. 포괄명은 그룹이 하나로 정해질 때만 그 그룹에 넣는다.",
+    "normalized_breed_group_code": "검색 그룹. 같은 품종의 크기·털 변종은 한 그룹으로 묶되, 개는 AKC와 Royal Kennel Club이 모두 따로 인정하면(고양이는 CFA와 TICA) 그룹을 나눈다. 포괄명은 그룹이 하나로 정해질 때만 그 그룹에 넣는다. 애매한 이름·포괄명 4개는 실제 보호소 사진 표본을 보고 사용자가 그룹을 정했다(2026-11-01): 000134 화이트테리어→웨스티, 000130 화이트리트리버→래브라도, 000124 스피츠→재패니즈 스피츠, 000123 슈나우져→미니어처 슈나우저. 이 넷의 코드·상태는 그대로라 AI 추천 대상이 아니다.",
     "ai_prompt_eligible": "정규화 코드 단위. confirmed·probable이면서 포괄명·UNMAPPED·누리집 전용 코드가 아니면 대상. 믹스견(DOG_MIXED: 믹스견과 세부 믹스 6개)·믹스묘·한국 고양이는 기획 §7·§8에 따라 대상. 코카 푸는 DOG_MIXED 그룹이지만 자기 코드가 literal_translation_only라 대상이 아니다."
   },
   "sources": [
@@ -2352,7 +2352,7 @@
       "normalized_name_ko": "슈나우져",
       "canonical_english_name": null,
       "english_aliases": [],
-      "normalized_breed_group_code": "DOG_SCHNAUZER_UNSPECIFIED",
+      "normalized_breed_group_code": "DOG_MINIATURE_SCHNAUZER",
       "classification_status": "uncertain",
       "is_mixed": false,
       "is_umbrella": true,
@@ -2380,7 +2380,7 @@
         "https://www.ukcdogs.com/miniature-schnauzer",
         "https://www.ukcdogs.com/giant-schnauzer"
       ],
-      "evidence_notes": "[종합] 한국품종 노트대로 포괄명(uncertain)으로 두었다. 변종 노트는 FCI 182·RKC 'Schnauzer'(중형) 품종 자체로 보았으나 그룹은 어느 쪽이든 자기 그룹이다. 국내 통칭 '슈나우저=미니어처' 주장은 미검증. [한국품종 노트] [공식] FCI·RKC의 'Schnauzer'는 중간 크기 한 품종을 뜻함(AKC·UKC 이름은 Standard Schnauzer). [관찰] API 목록에는 미니어처(000079)·자이언트(000053)만 따로 있고 스탠다드 항목은 없음. [추론] 000123이 FCI의 Schnauzer(중형)를 뜻하는지 크기 무관 통칭인지 공식 근거로 정할 수 없어 uncertain. 'Schnauzer'를 영어명으로 쓰면 FCI 의미(중형)와 섞이므로 null. 차이: 코드·영어명.",
+      "evidence_notes": "[종합] 한국품종 노트대로 포괄명(uncertain)으로 두었다. 변종 노트는 FCI 182·RKC 'Schnauzer'(중형) 품종 자체로 보았으나 그룹은 어느 쪽이든 자기 그룹이다. 국내 통칭 '슈나우저=미니어처' 주장은 미검증. [한국품종 노트] [공식] FCI·RKC의 'Schnauzer'는 중간 크기 한 품종을 뜻함(AKC·UKC 이름은 Standard Schnauzer). [관찰] API 목록에는 미니어처(000079)·자이언트(000053)만 따로 있고 스탠다드 항목은 없음. [추론] 000123이 FCI의 Schnauzer(중형)를 뜻하는지 크기 무관 통칭인지 공식 근거로 정할 수 없어 uncertain. 'Schnauzer'를 영어명으로 쓰면 FCI 의미(중형)와 섞이므로 null. 차이: 코드·영어명. [사용자 결정 2026-11-01] 공공 테이블의 실제 사진 3마리(미니어처 슈나우저형 2, 비슷한 강아지 1, 5~10.5kg)를 보고 검색 그룹을 미니어처 슈나우저(DOG_MINIATURE_SCHNAUZER)에 넣음. 코드·상태는 그대로라 AI 추천 대상이 아님.",
       "source_anomalies": []
     },
     {
@@ -2628,7 +2628,7 @@
       "normalized_name_ko": "스피츠",
       "canonical_english_name": null,
       "english_aliases": [],
-      "normalized_breed_group_code": "DOG_SPITZ_UNSPECIFIED",
+      "normalized_breed_group_code": "DOG_JAPANESE_SPITZ",
       "classification_status": "uncertain",
       "is_mixed": false,
       "is_umbrella": true,
@@ -2666,7 +2666,7 @@
         "https://www.ukcdogs.com/japanese-spitz",
         "https://www.ukcdogs.com/american-eskimo"
       ],
-      "evidence_notes": "[변종 노트] 규칙2: FCI 97이 Keeshond·Mittel·Klein·Pomeranian을 한 품종의 변종으로 정함. 개 예외: Pomeranian과 Keeshond는 AKC·RKC 모두 별도 품종 → 그룹 분리. Klein·Mittel은 AKC가 한 품종(German Spitz)으로 기록 → 한 그룹. Japanese Spitz는 모든 단체가 별도 품종. 규칙3: 000124 스피츠는 그룹이 정해지지 않으므로 자기 그룹. [한국품종 노트] [공식] FCI는 'Spitz'를 그룹·섹션 이름에 쓰고 단독 품종명으로는 쓰지 않음. [공식] FCI German Spitz는 한 품종 안에 5개 변종(Keeshond~Pomeranian)을 둠. [추론] 포괄명 → uncertain, DOG_SPITZ_UNSPECIFIED. 그룹 확정은 하지 않음. 차이: 코드·영어명.",
+      "evidence_notes": "[변종 노트] 규칙2: FCI 97이 Keeshond·Mittel·Klein·Pomeranian을 한 품종의 변종으로 정함. 개 예외: Pomeranian과 Keeshond는 AKC·RKC 모두 별도 품종 → 그룹 분리. Klein·Mittel은 AKC가 한 품종(German Spitz)으로 기록 → 한 그룹. Japanese Spitz는 모든 단체가 별도 품종. 규칙3: 000124 스피츠는 그룹이 정해지지 않으므로 자기 그룹. [한국품종 노트] [공식] FCI는 'Spitz'를 그룹·섹션 이름에 쓰고 단독 품종명으로는 쓰지 않음. [공식] FCI German Spitz는 한 품종 안에 5개 변종(Keeshond~Pomeranian)을 둠. [추론] 포괄명 → uncertain, DOG_SPITZ_UNSPECIFIED. 그룹 확정은 하지 않음. 차이: 코드·영어명. [사용자 결정 2026-11-01] 공공 테이블의 실제 사진 5마리(흰 장모 스피츠형 4, 다른 믹스 1, 3.9~8kg)를 보고 검색 그룹을 재패니즈 스피츠(DOG_JAPANESE_SPITZ)에 넣음. 코드·상태는 그대로라 AI 추천 대상이 아님.",
       "source_anomalies": []
     },
     {
@@ -5856,7 +5856,7 @@
       "normalized_name_ko": "화이트리트리버",
       "canonical_english_name": null,
       "english_aliases": [],
-      "normalized_breed_group_code": "UNMAPPED_DOG_WHITE_RETRIEVER",
+      "normalized_breed_group_code": "DOG_LABRADOR_RETRIEVER",
       "classification_status": "literal_translation_only",
       "is_mixed": false,
       "is_umbrella": false,
@@ -5873,7 +5873,7 @@
         "https://www.akc.org/dog-breeds/golden-retriever/",
         "https://www.akc.org/dog-breeds/labrador-retriever/"
       ],
-      "evidence_notes": "[종합] 한국품종 노트대로 UNMAPPED·literal_translation_only·자기 그룹. 변종 노트는 포괄명 추정(DOG_WHITE_RETRIEVER_GENERIC). [한국품종 노트] [관찰] 4개 견종 단체 목록에 'White Retriever' 없음. [공식] FCI 래브라도·골든 표준에는 'white'가 공인 색으로 없고 가장 밝은 색은 'light cream'·'cream'. [추론] 털색이 밝은 래브라도·골든을 부르는 이름일 수 있으나 공식 근거가 없음. 영어명 null. 차이: 영어명만.",
+      "evidence_notes": "[종합] 한국품종 노트대로 UNMAPPED·literal_translation_only·자기 그룹. 변종 노트는 포괄명 추정(DOG_WHITE_RETRIEVER_GENERIC). [한국품종 노트] [관찰] 4개 견종 단체 목록에 'White Retriever' 없음. [공식] FCI 래브라도·골든 표준에는 'white'가 공인 색으로 없고 가장 밝은 색은 'light cream'·'cream'. [추론] 털색이 밝은 래브라도·골든을 부르는 이름일 수 있으나 공식 근거가 없음. 영어명 null. 차이: 영어명만. [사용자 결정 2026-11-01] 실제 보호소 사진 표본(공공 API 2025-11-01~2026-10-31 조회, 4마리: 아주 연한 크림색 래브라도형·래브라도형 믹스, 11.9~30kg)을 보고 검색 그룹을 래브라도(DOG_LABRADOR_RETRIEVER)에 넣음. 코드·상태는 그대로라 AI 추천 대상이 아님.",
       "source_anomalies": []
     },
     {
@@ -5885,7 +5885,7 @@
       "normalized_name_ko": "화이트테리어",
       "canonical_english_name": null,
       "english_aliases": [],
-      "normalized_breed_group_code": "UNMAPPED_DOG_WHITE_TERRIER",
+      "normalized_breed_group_code": "DOG_WEST_HIGHLAND_WHITE_TERRIER",
       "classification_status": "uncertain",
       "is_mixed": false,
       "is_umbrella": false,
@@ -5901,7 +5901,7 @@
         "https://www.akc.org/dog-breeds/west-highland-white-terrier/",
         "https://www.royalkennelclub.com/search/breeds-a-to-z/"
       ],
-      "evidence_notes": "[종합] 한국품종 노트대로 UNMAPPED·uncertain·자기 그룹. 변종 노트는 포괄명 추정(DOG_WHITE_TERRIER_GENERIC), 초안은 웨스티(000110)와 통합(probable). 실제 사진 확인 뒤 결정. [한국품종 노트] [관찰] 공인 단체 목록에 'White Terrier' 단독 품종은 없음. [관찰] 같은 목록에 000110 '웨스트하이랜드화이트테리어'가 따로 있음. [추론] 화이트테리어가 웨스티의 다른 이름인지, AKC Bull Terrier 흰 변종 등 흰 테리어 일반인지 공식 출처로 하나로 정할 수 없어 uncertain. 차이: 코드·영어명·상태.",
+      "evidence_notes": "[종합] 한국품종 노트대로 UNMAPPED·uncertain·자기 그룹. 변종 노트는 포괄명 추정(DOG_WHITE_TERRIER_GENERIC), 초안은 웨스티(000110)와 통합(probable). 실제 사진 확인 뒤 결정. [한국품종 노트] [관찰] 공인 단체 목록에 'White Terrier' 단독 품종은 없음. [관찰] 같은 목록에 000110 '웨스트하이랜드화이트테리어'가 따로 있음. [추론] 화이트테리어가 웨스티의 다른 이름인지, AKC Bull Terrier 흰 변종 등 흰 테리어 일반인지 공식 출처로 하나로 정할 수 없어 uncertain. 차이: 코드·영어명·상태. [사용자 결정 2026-11-01] 실제 보호소 사진 표본(공공 API 2025-11-01~2026-10-31 조회, 6마리: 웨스티형 2~3마리, 흰 테리어형 믹스)을 보고 검색 그룹을 웨스티(DOG_WEST_HIGHLAND_WHITE_TERRIER)에 넣음. 코드·상태는 그대로라 AI 추천 대상이 아님.",
       "source_anomalies": []
     },
     {
