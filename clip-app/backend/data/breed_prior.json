@@ -1,0 +1,67 @@
+{
+  "breed_prior_version": "2026-11-01.1",
+  "description": "공공 테이블의 보호소 품종 라벨(kindcd)을 검색 그룹별로 센 수. breed_classifier.py가 축종마다 log((수+α)/(합+α×그룹 수))에 가중치를 곱해 품종 그룹 점수에 더한다(prompt_catalog.json의 aggregation.group_prior). breed_catalog_check.py --db --write-prior로 만든다. 직접 고치지 않는다.",
+  "breed_mapping_version": "2026-11-01.4",
+  "source": {
+    "table": "api_animal_data_siglip_b_16_384px",
+    "rows": 1234,
+    "mapped_rows": 1234,
+    "created_at": "2026-10-31T19:41:50Z"
+  },
+  "counts": {
+    "dog": {
+      "DOG_MIXED": 629,
+      "DOG_POODLE": 41,
+      "DOG_MALTESE": 27,
+      "DOG_POMERANIAN": 19,
+      "DOG_BICHON_FRISE": 10,
+      "DOG_SHIH_TZU": 8,
+      "UNMAPPED_DOG_OTHER": 7,
+      "DOG_CHIHUAHUA": 6,
+      "DOG_JINDO": 6,
+      "DOG_FRENCH_BULLDOG": 6,
+      "DOG_BORDER_COLLIE": 6,
+      "DOG_JAPANESE_SPITZ": 5,
+      "DOG_LABRADOR_RETRIEVER": 5,
+      "DOG_YORKSHIRE_TERRIER": 4,
+      "DOG_WELSH_CORGI_PEMBROKE": 4,
+      "DOG_MINIATURE_SCHNAUZER": 4,
+      "DOG_DACHSHUND": 4,
+      "DOG_GOLDEN_RETRIEVER": 3,
+      "DOG_SAMOYED": 3,
+      "DOG_PUNGSAN": 2,
+      "DOG_SIBERIAN_HUSKY": 2,
+      "DOG_DOBERMANN": 1,
+      "DOG_COCKER_SPANIEL_UNSPECIFIED": 1,
+      "DOG_MINIATURE_PINSCHER": 1,
+      "DOG_BELGIAN_GROENENDAEL": 1,
+      "DOG_DONGGYEONGI": 1,
+      "DOG_JACK_RUSSELL_TERRIER": 1,
+      "DOG_ENGLISH_POINTER": 1,
+      "DOG_PEKINGESE": 1,
+      "DOG_AMERICAN_COCKER_SPANIEL": 1,
+      "DOG_WELSH_CORGI_CARDIGAN": 1,
+      "DOG_LAIKA_UNSPECIFIED": 1,
+      "DOG_CAVALIER_KING_CHARLES_SPANIEL": 1,
+      "DOG_PUG": 1
+    },
+    "cat": {
+      "CAT_KOREAN_DSH": 357,
+      "CAT_MIXED": 28,
+      "CAT_SCOTTISH_FOLD": 3,
+      "CAT_RUSSIAN_BLUE": 3,
+      "CAT_NORWEGIAN_FOREST": 2,
+      "UNMAPPED_CAT_OTHER": 2,
+      "CAT_AMERICAN_SHORTHAIR": 2,
+      "CAT_TURKISH_ANGORA": 2,
+      "CAT_PERSIAN": 2,
+      "CAT_SIAMESE": 1,
+      "CAT_RAGDOLL": 1,
+      "CAT_BRITISH": 1,
+      "CAT_BENGAL": 1
+    },
+    "other": {
+      "UNMAPPED_OTHER_SPECIES": 15
+    }
+  }
+}

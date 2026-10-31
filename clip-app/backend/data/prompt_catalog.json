@@ -1,0 +1,145 @@
+{
+  "prompt_catalog_version": "2026-11-01.2",
+  "status": "approved",
+  "description": "SigLIP 2 축종·품종 프롬프트 목록. 품종 이름은 breed_catalog.json의 대표명·별칭에서만 만든다. 기본값은 2단계 확인 B(2026-11-01) 측정과 사용자 결정으로 정했다(참고 문서/reports/261101_품종분류_2단계_평가.md). 검사는 prompt_catalog_check.py.",
+  "breed_mapping_version": "2026-11-01.4",
+  "breed_source_sha256": "e05b065f369552ca817ead50d4660fd224fbd708618794e824e195b0fae451b3",
+  "model": {
+    "name": "google/siglip2-so400m-patch16-384",
+    "revision": "dd658faac399427308559e2c3ac1e99cbe43845d",
+    "embedding_dim": 1152
+  },
+  "text": {
+    "lowercase": true,
+    "normalization": "punctuation",
+    "max_length": 64,
+    "on_overflow": "error",
+    "source": "SigLIP 2 논문(arXiv 2502.14786) 'transforming the text to lower case before tokenization'. HF transformers SigLIP 2 문서: padding=\"max_length\", max_length=64로 학습. 정규화는 big_vision canonicalize_text와 같되 '-', '/', '_'는 지우지 않고 띄어쓰기로 바꾼다(mixed-breed가 mixedbreed로 붙지 않게)."
+  },
+  "templates": {
+    "breed": {
+      "default": "typed",
+      "sets": {
+        "pets": {
+          "source": "CLIP 공식 저장소 data/prompts.md의 OxfordPets 문장 틀 (https://github.com/openai/CLIP/blob/main/data/prompts.md, 2026-11-01 확인)",
+          "templates": ["a photo of a {}, a type of pet."]
+        },
+        "typed": {
+          "source": "CLIP 논문의 '범주 문맥을 붙이면 좋아진다'는 내용을 축종에 적용한 변형(추론). 확인 B(2026-11-01) 측정에서 pets·cond보다 특정 품종·다수 분류 상위 3이 모두 높아 기본으로 정함(사용자 결정).",
+          "templates_by_animal_type": {
+            "dog": ["a photo of a {}, a type of dog."],
+            "cat": ["a photo of a {}, a type of cat."]
+          }
+        },
+        "cond": {
+          "source": "big_vision CLIP_PAPER_PROMPT_TEMPLATES의 사진 상태 문장 틀 9개(2026-11-01 확인)에 ', a type of pet.'을 붙인 조합(조합은 추론)",
+          "templates": [
+            "a photo of a {}, a type of pet.",
+            "a bad photo of a {}, a type of pet.",
+            "a low resolution photo of a {}, a type of pet.",
+            "a cropped photo of a {}, a type of pet.",
+            "a blurry photo of a {}, a type of pet.",
+            "a dark photo of a {}, a type of pet.",
+            "a bright photo of a {}, a type of pet.",
+            "a close-up photo of a {}, a type of pet.",
+            "a jpeg corrupted photo of a {}, a type of pet."
+          ]
+        }
+      }
+    },
+    "animal_type": {
+      "default": "photo",
+      "sets": {
+        "photo": {
+          "source": "big_vision CLIP_PAPER_PROMPT_TEMPLATES의 'a photo of a {}.' (2026-11-01 확인)",
+          "templates": ["a photo of a {}."]
+        },
+        "cond": {
+          "source": "big_vision CLIP_PAPER_PROMPT_TEMPLATES의 사진 상태 문장 틀 9개 (2026-11-01 확인)",
+          "templates": [
+            "a photo of a {}.",
+            "a bad photo of a {}.",
+            "a low resolution photo of a {}.",
+            "a cropped photo of a {}.",
+            "a blurry photo of a {}.",
+            "a dark photo of a {}.",
+            "a bright photo of a {}.",
+            "a close-up photo of a {}.",
+            "a jpeg corrupted photo of a {}."
+          ]
+        }
+      }
+    }
+  },
+  "animal_types": {
+    "source": "260927 기획 §10.1(개·고양이·기타축종 판별). 부정 표현('not a dog')은 쓰지 않는다.",
+    "classes": {
+      "dog": {"names": ["dog"], "source": "축종 이름"},
+      "cat": {"names": ["cat"], "source": "축종 이름"},
+      "other": {
+        "names": ["rabbit", "chicken", "parrot", "hamster", "turtle", "lizard", "bird"],
+        "source": "rabbit·chicken·parrot·hamster: 농림축산식품부 「'25 동물보호·복지 실태조사」(2026.6.)의 구조동물 축종 '기타' 예시 '토끼, 닭, 앵무새, 햄스터 등' (참고 문서/research_notes/261101_품종_2라운드_빈칸.md G12). turtle·lizard·bird: 공공 데이터 '기타축종' 15마리 사진(거북이 2, 도마뱀 2, 오리·거위·칠면조 각 1)을 보고 사용자가 더함(2026-11-01, 2단계 확인 A)."
+      }
+    }
+  },
+  "name_rules": {
+    "fields": ["canonical_english_name", "english_aliases"],
+    "split_on": " / ",
+    "drop_if_contains": ["(", ")", " - "],
+    "drop_names_shared_within_animal_type": true,
+    "exclude": [
+      {"normalized_breed_code": "DOG_ENGLISH_POINTER", "name": "Pointer", "reason": "일반 단어(가리키는 것)로도 쓰여 뜻이 넓다. 'English Pointer'는 남는다."},
+      {"normalized_breed_code": "CAT_HAVANA_BROWN", "name": "Havana", "reason": "도시 이름이고, 영국에서는 갈색 오리엔탈 쇼트헤어를 가리킨다(1차 보고서 4.1). 'Havana Brown'은 남는다."},
+      {"normalized_breed_code": "CAT_MIXED", "name": "Household Pets", "reason": "'Household Pet'의 복수형 중복"}
+    ],
+    "reorder": [
+      {"normalized_breed_code": "DOG_TOY_MANCHESTER_TERRIER", "from": "Manchester Terrier (Toy)", "name": "toy manchester terrier"},
+      {"normalized_breed_code": "DOG_ROUGH_COLLIE", "from": "Collie Rough", "name": "rough collie"},
+      {"normalized_breed_code": "DOG_SMOOTH_COLLIE", "from": "Collie Smooth", "name": "smooth collie"}
+    ],
+    "reorder_source": "1단계 규칙(어순만 다른 이름은 같은 이름)에 따라 카탈로그 이름과 단어가 같은 자연 어순만 더한다"
+  },
+  "special_classes": {
+    "CAT_KOREAN_DSH": {
+      "source": "260927 기획 §7.2 하위 외형 프롬프트(orange tabby, mackerel tabby, calico, tuxedo, solid black, tortoiseshell). 'tuxedo'·'mackerel'은 다른 뜻(옷·생선)이 있어 뒤에 'cat'을 붙인다(품종 명세 4.2).",
+      "extra_names": [
+        {"name": "orange tabby cat", "enabled": true},
+        {"name": "mackerel tabby cat", "enabled": true},
+        {"name": "calico cat", "enabled": true},
+        {"name": "tuxedo cat", "enabled": true},
+        {"name": "solid black cat", "enabled": true},
+        {"name": "tortoiseshell cat", "enabled": true}
+      ]
+    },
+    "DOG_MIXED": {
+      "source": "260927 기획 §8.1 대표 프롬프트. 'korean village dog'는 확인 B(2026-11-01) 측정에서 끄면 같은 개의 사진 1·2 결과 일치가 내려가 유지함(사용자 결정). 품종명이 아니라 믹스견을 설명하는 보조 문구로 쓴다.",
+      "extra_names": [
+        {"name": "domestic dog with mixed physical traits", "enabled": true},
+        {"name": "korean mixed-breed dog", "enabled": true},
+        {"name": "korean village dog", "enabled": true}
+      ]
+    },
+    "CAT_MIXED": {
+      "source": "카탈로그 이름은 'Household Pet', 'House Cat'(CFA·FIFe 분류명). 'mixed-breed cat'은 믹스견의 'mixed-breed dog'과 같은 꼴로 사용자가 더함(2026-11-01, 2단계 확인 A). 확인 B(2026-11-01) 측정에서 있을 때와 없을 때 차이가 없어(모든 지표의 95% 구간이 0 포함) 미리 정한 규칙(비기면 단순한 쪽)대로 끔(사용자 결정).",
+      "extra_names": [
+        {"name": "mixed-breed cat", "enabled": false}
+      ]
+    }
+  },
+  "aggregation": {
+    "breed": "prototype",
+    "breed_options": ["prototype", "max", "mean", "topk_mean", "log_mean_exp", "plan"],
+    "topk": 2,
+    "animal_type": "max",
+    "recommendation": "distinct_groups",
+    "top_k": 3,
+    "group_prior": {
+      "breed_prior_version": "2026-11-01.1",
+      "counts_sha256": "f49af76acc7d9dee37738b8f0584683a81db63ab52d8d383705b2b847ddca0e7",
+      "weight": 1.0,
+      "smoothing_alpha": 1.0,
+      "source": "확인 B(2026-11-01, 사용자 결정). 검색 그룹 점수에 보호소 라벨 비율의 log(breed_prior.json, 축종별 라플라스 평활)를 더한다. 가중치 1·평활 1은 베이즈 사전확률 보정의 기본값이며 측정으로 고르지 않았다. 공공 벡터 996행을 둘로 나눠 한쪽 비율로 다른 쪽을 채점한 측정(breed_classifier_eval.py --db --variants)에서 이전 기본 설정보다 특정 품종 상위 3이 0.71→0.92, 믹스견·한국 고양이·믹스묘 상위 3이 0.03→0.98로 올랐다."
+    },
+    "source": "품종마다 대표 벡터 1개(이름 벡터들의 정규화 평균)로 비교해 이름 수가 많은 품종이 유리해지지 않게 한다. 확인 B(2026-11-01) 측정에서 260927 기획 §9.3 방식(일반 품종 top-k 평균, 믹스견·한국 고양이 최댓값)은 다수 분류를 높이는 대신 특정 품종을 낮춰, 대표 벡터를 유지하기로 사용자가 승인했다(기획 §9.3과 다름)."
+  }
+}
