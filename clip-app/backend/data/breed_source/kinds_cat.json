@@ -1,0 +1,131 @@
+{
+  "response" : {
+    "header" : {
+      "reqNo" : 61625717,
+      "resultCode" : "00",
+      "resultMsg" : "NORMAL SERVICE."
+    },
+    "body" : {
+      "items" : {
+        "item" : [ {
+          "kindCd" : "000116",
+          "kindNm" : "고양이"
+        }, {
+          "kindCd" : "000201",
+          "kindNm" : "기타"
+        }, {
+          "kindCd" : "000170",
+          "kindNm" : "노르웨이 숲"
+        }, {
+          "kindCd" : "000218",
+          "kindNm" : "니벨룽"
+        }, {
+          "kindCd" : "000171",
+          "kindNm" : "데본 렉스"
+        }, {
+          "kindCd" : "000172",
+          "kindNm" : "러시안 블루"
+        }, {
+          "kindCd" : "00213",
+          "kindNm" : "레그돌"
+        }, {
+          "kindCd" : "000173",
+          "kindNm" : "레그돌-라가머핀"
+        }, {
+          "kindCd" : "000174",
+          "kindNm" : "맹크스"
+        }, {
+          "kindCd" : "000175",
+          "kindNm" : "먼치킨"
+        }, {
+          "kindCd" : "000176",
+          "kindNm" : "메인쿤"
+        }, {
+          "kindCd" : "000212",
+          "kindNm" : "믹스묘"
+        }, {
+          "kindCd" : "000177",
+          "kindNm" : "발리네즈"
+        }, {
+          "kindCd" : "000178",
+          "kindNm" : "버만"
+        }, {
+          "kindCd" : "000179",
+          "kindNm" : "벵갈"
+        }, {
+          "kindCd" : "000180",
+          "kindNm" : "봄베이"
+        }, {
+          "kindCd" : "000216",
+          "kindNm" : "브리티쉬롱헤어"
+        }, {
+          "kindCd" : "000181",
+          "kindNm" : "브리티시 쇼트헤어"
+        }, {
+          "kindCd" : "000182",
+          "kindNm" : "사바나캣"
+        }, {
+          "kindCd" : "000183",
+          "kindNm" : "샤트룩스"
+        }, {
+          "kindCd" : "000184",
+          "kindNm" : "샴"
+        }, {
+          "kindCd" : "000185",
+          "kindNm" : "셀커크 렉스"
+        }, {
+          "kindCd" : "000186",
+          "kindNm" : "소말리"
+        }, {
+          "kindCd" : "000187",
+          "kindNm" : "스노우 슈"
+        }, {
+          "kindCd" : "000188",
+          "kindNm" : "스코티시폴드"
+        }, {
+          "kindCd" : "000189",
+          "kindNm" : "스핑크스"
+        }, {
+          "kindCd" : "000190",
+          "kindNm" : "시베리안 포레스트"
+        }, {
+          "kindCd" : "000191",
+          "kindNm" : "싱가퓨라"
+        }, {
+          "kindCd" : "000192",
+          "kindNm" : "아메리칸 쇼트헤어"
+        }, {
+          "kindCd" : "000193",
+          "kindNm" : "아비시니안"
+        }, {
+          "kindCd" : "000194",
+          "kindNm" : "재패니즈밥테일"
+        }, {
+          "kindCd" : "000195",
+          "kindNm" : "터키시 앙고라"
+        }, {
+          "kindCd" : "000196",
+          "kindNm" : "통키니즈"
+        }, {
+          "kindCd" : "00214",
+          "kindNm" : "페르시안"
+        }, {
+          "kindCd" : "000197",
+          "kindNm" : "페르시안-페르시안 친칠라"
+        }, {
+          "kindCd" : "000198",
+          "kindNm" : "하바나 브라운"
+        }, {
+          "kindCd" : "000199",
+          "kindNm" : "하일랜드 폴드"
+        }, {
+          "kindCd" : "000200",
+          "kindNm" : "한국 고양이"
+        } ]
+      },
+      "numOfRows" : 200,
+      "pageNo" : 1,
+      "totalCount" : 38
+    }
+  }
+}

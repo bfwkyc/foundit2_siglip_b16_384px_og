@@ -1,0 +1,20 @@
+{
+  "response" : {
+    "header" : {
+      "reqNo" : 61625722,
+      "resultCode" : "00",
+      "resultMsg" : "NORMAL SERVICE."
+    },
+    "body" : {
+      "items" : {
+        "item" : [ {
+          "kindCd" : "000117",
+          "kindNm" : "기타축종"
+        } ]
+      },
+      "numOfRows" : 200,
+      "pageNo" : 1,
+      "totalCount" : 1
+    }
+  }
+}
