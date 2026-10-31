@@ -1,27 +1,34 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files. # 파일을 무시하는 방법에 대한 내용은 GitHub 도움말 참조
+# 무시 규칙은 이 루트 파일 하나에 모은다. 하위 폴더에 .gitignore를 따로 만들지 않는다 (2026-10-31)
+# 주석은 줄 맨 앞에만 쓴다. 규칙 줄 끝의 "# ..."은 주석이 아니라 패턴의 일부가 된다
 
-# dependencies # 의존성 파일 및 폴더
-/node_modules
-/.pnp
+# dependencies # 의존성 파일 및 폴더 (모든 하위 폴더 포함)
+node_modules/
+.pnp
 .pnp.js
 
-# testing # 테스트 관련 파일 및 폴더
-/coverage
+# testing # 테스트 관련 파일 및 폴더 (모든 하위 폴더 포함)
+coverage/
 
-# production # 프로덕션 빌드 관련 파일 및 폴더
-/build
+# production # 프로덕션 빌드 관련 파일 및 폴더 (모든 하위 폴더 포함)
+build/
 
 # misc # 기타 파일
 .DS_Store
 .env
 .env.*
 !.env.example
-.env.local # 로컬 환경 변수 파일 무시
-.env.development.local # 개발 환경 변수 파일 무시
-.env.test.local # 테스트 환경 변수 파일 무시
-.env.production.local # 프로덕션 환경 변수 파일 무시
+# 로컬 환경 변수 파일 무시
+.env.local
+# 개발 환경 변수 파일 무시
+.env.development.local
+# 테스트 환경 변수 파일 무시
+.env.test.local
+# 프로덕션 환경 변수 파일 무시
+.env.production.local
 
-clip-app/frontend/.env # 프론트엔드 환경 변수 파일 무시
+# 프론트엔드 환경 변수 파일 무시
+clip-app/frontend/.env
 
 npm-debug.log*
 yarn-debug.log*
