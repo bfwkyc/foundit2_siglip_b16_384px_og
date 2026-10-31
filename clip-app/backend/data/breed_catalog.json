@@ -1,7 +1,7 @@
 {
-  "catalog_version": "2026-11-01.2",
-  "breed_mapping_version": "2026-11-01.2",
-  "prompt_catalog_version": null,
+  "catalog_version": "2026-11-01.4",
+  "breed_mapping_version": "2026-11-01.4",
+  "prompt_catalog_version": "2026-11-01.2",
   "description": "공공 유기동물 API 품종 코드의 정규화 카탈로그. 원본은 breed_source/, 근거는 참고 문서/reports/261031_품종_정규화_검증_보고서.md와 261101_품종_정규화_검증_보고서_2라운드.md, 검사는 breed_catalog_check.py.",
   "rules": {
     "source": "source_code·source_name_ko·animal_type은 breed_source/의 원본을 문자열 그대로 복사한다. 코드에 0을 채우거나 숫자로 바꾸지 않는다.",
@@ -16,7 +16,7 @@
     "normalized_name_ko": "화면용 한국어 이름. 원본 이름 중에서만 고르고 새 표기를 만들지 않는다(2026-11-01 사용자 결정).",
     "canonical_english_name": "공인 단체(개 FCI·AKC·Royal Kennel Club·UKC, 고양이 CFA·TICA·FIFe·WCF) 다수가 쓰는 이름. 동수면 FCI(개)·CFA(고양이) 이름. 다수 이름이 다른 품종을 가리키는 000008 아메리칸 아키다·000198 하바나 브라운은 FCI·CFA 이름을 쓴다. 대소문자·악센트·문장부호·어순만 다른 이름은 같은 이름으로 센다. 다른 공식 이름은 english_aliases에 둔다(2026-11-01 사용자 결정).",
     "normalized_breed_group_code": "검색 그룹. 같은 품종의 크기·털 변종은 한 그룹으로 묶되, 개는 AKC와 Royal Kennel Club이 모두 따로 인정하면(고양이는 CFA와 TICA) 그룹을 나눈다. 포괄명은 그룹이 하나로 정해질 때만 그 그룹에 넣는다. 애매한 이름·포괄명 4개는 실제 보호소 사진 표본을 보고 사용자가 그룹을 정했다(2026-11-01): 000134 화이트테리어→웨스티, 000130 화이트리트리버→래브라도, 000124 스피츠→재패니즈 스피츠, 000123 슈나우져→미니어처 슈나우저. 이 넷의 코드·상태는 그대로라 AI 추천 대상이 아니다.",
-    "ai_prompt_eligible": "정규화 코드 단위. confirmed·probable이면서 포괄명·UNMAPPED·누리집 전용 코드가 아니면 대상. 믹스견(DOG_MIXED: 믹스견과 세부 믹스 6개)·믹스묘·한국 고양이는 기획 §7·§8에 따라 대상. 코카 푸는 DOG_MIXED 그룹이지만 자기 코드가 literal_translation_only라 대상이 아니다."
+    "ai_prompt_eligible": "정규화 코드 단위. confirmed·probable이면서 포괄명·UNMAPPED·누리집 전용 코드가 아니면 대상. 믹스견(DOG_MIXED: 믹스견과 세부 믹스 6개)·믹스묘·한국 고양이는 기획 §7·§8에 따라 대상. 코카 푸는 DOG_MIXED 그룹이지만 자기 코드가 literal_translation_only라 대상이 아니다. 동경견·제주개·풍산견·삽살개는 보호소 라벨이 0~2행뿐인데 SigLIP 2가 흰 믹스견을 이 품종들로 자주 보아 AI 추천 대상에서 뺐다(2026-11-01 사용자 결정, 2단계 확인 B). 직접 선택과 검색 그룹은 그대로다."
   },
   "sources": [
     {
@@ -618,7 +618,7 @@
       "classification_status": "confirmed",
       "is_mixed": false,
       "is_umbrella": false,
-      "ai_prompt_eligible": true,
+      "ai_prompt_eligible": false,
       "evidence_urls": [
         "https://www.khs.go.kr/cha/SearchKindOpenapiList.do?ccbaKdcd=16&ccbaMnm1=%EB%8F%99%EA%B2%BD%EC%9D%B4",
         "https://www.khs.go.kr/cha/SearchKindOpenapiDt.do?ccbaKdcd=16&ccbaAsno=0005400000000&ccbaCtcd=37",
@@ -626,7 +626,7 @@
         "https://www.korea.kr/briefing/policyBriefingView.do?newsId=156247838",
         "https://www.korea.net/NewsFocus/Sci-Tech/view?articleId=152880"
       ],
-      "evidence_notes": "[한국품종 노트] [공식] 국가유산청 천연기념물 '경주개 동경이'(지정 2012-11-06). 영문 페이지 제목 'Donggyeongi Dog of Gyeongju', 본문 'The donggyeongi is a breed of a dog'. [추론] 원본 '동경견'은 '동경이'의 표기 변형이며 가리키는 대상은 하나. [관찰] FCI·AKC·RKC·UKC 목록에는 없음. 초안과 같음.",
+      "evidence_notes": "[한국품종 노트] [공식] 국가유산청 천연기념물 '경주개 동경이'(지정 2012-11-06). 영문 페이지 제목 'Donggyeongi Dog of Gyeongju', 본문 'The donggyeongi is a breed of a dog'. [추론] 원본 '동경견'은 '동경이'의 표기 변형이며 가리키는 대상은 하나. [관찰] FCI·AKC·RKC·UKC 목록에는 없음. 초안과 같음. [사용자 결정 2026-11-01, 2단계 확인 B] AI 추천 대상에서만 뺌(직접 선택·검색 그룹은 그대로). 공공 테이블 1,234행 중 이 품종 라벨은 1행(2026-11-01 조회)인데, 이전 기본 설정의 SigLIP 2는 공공 벡터가 있는 개 사진의 85%에서 상위 3에, 털색에 흰색이 들어간 믹스견 287행 중 215행에서는 1위로 이 품종을 올림(2단계 측정, 참고 문서/reports/261101_품종분류_2단계_평가.md).",
       "source_anomalies": []
     },
     {
@@ -1900,7 +1900,9 @@
       "normalized_breed_code": "DOG_BRUSSELS_GRIFFON",
       "normalized_name_ko": "브뤼셀그리펀",
       "canonical_english_name": "Griffon Bruxellois",
-      "english_aliases": [],
+      "english_aliases": [
+        "Brussels Griffon"
+      ],
       "normalized_breed_group_code": "DOG_BRUSSELS_GRIFFON",
       "classification_status": "confirmed",
       "is_mixed": false,
@@ -1919,7 +1921,7 @@
         "https://images.akc.org/pdf/breeds/standards/BrusselsGriffon.pdf",
         "https://www.royalkennelclub.com/breed-standards/toy/griffon-bruxellois/"
       ],
-      "evidence_notes": "[종합] 검색 그룹 DOG_BRUSSELS_GRIFFON: 털·색 차이를 한 품종으로 두는 AKC·RKC·UKC를 따라 한 그룹(FCI는 3품종) [변종 노트 규칙2]. [개 노트] \"브뤼셀그리펀\"=Brussels Griffon(AKC·UKC 공식명) [관찰]. FCI는 Griffon Bruxellois(80, 붉은 거친털)·Griffon Belge(81)·Petit Brabançon(82)을 나눈다 [공식]. 000249와 FCI 기준 다른 품종이다. [차이] 영어명 표기 기준 차이(오류 아님): 초안 \"Brussels Griffon\"은 AKC/UKC 공식 표기와 같다. FCI 영어 표기 기본 규칙에 따라 \"Griffon Bruxellois\" 제안.",
+      "evidence_notes": "[종합] 검색 그룹 DOG_BRUSSELS_GRIFFON: 털·색 차이를 한 품종으로 두는 AKC·RKC·UKC를 따라 한 그룹(FCI는 3품종) [변종 노트 규칙2]. [개 노트] \"브뤼셀그리펀\"=Brussels Griffon(AKC·UKC 공식명) [관찰]. FCI는 Griffon Bruxellois(80, 붉은 거친털)·Griffon Belge(81)·Petit Brabançon(82)을 나눈다 [공식]. 000249와 FCI 기준 다른 품종이다. [차이] 영어명 표기 기준 차이(오류 아님): 초안 \"Brussels Griffon\"은 AKC/UKC 공식 표기와 같다. FCI 영어 표기 기본 규칙에 따라 \"Griffon Bruxellois\" 제안. [사용자 결정 2026-11-01, 2단계 확인 A] AKC·UKC 공식명 'Brussels Griffon'을 별칭에 더함(1단계에서 별칭 칸에 빠졌던 것). 코드·그룹은 그대로.",
       "source_anomalies": []
     },
     {
@@ -2183,14 +2185,14 @@
       "classification_status": "confirmed",
       "is_mixed": false,
       "is_umbrella": false,
-      "ai_prompt_eligible": true,
+      "ai_prompt_eligible": false,
       "evidence_urls": [
         "https://www.khs.go.kr/cha/SearchKindOpenapiList.do?ccbaKdcd=16&ccbaMnm1=%EC%82%BD%EC%82%B4%EA%B0%9C",
         "https://www.khs.go.kr/cha/SearchKindOpenapiDt.do?ccbaKdcd=16&ccbaAsno=0003680000000&ccbaCtcd=37",
         "https://english.khs.go.kr/chaen/search/selectGeneralSearchDetail.do?mn=EN_02_02&sCcebKdcd=16&ccebAsno=0003680000000&sCcebCtcd=37",
         "https://www.korea.kr/briefing/policyBriefingView.do?newsId=156247838"
       ],
-      "evidence_notes": "[한국품종 노트] [공식] 국가유산청 천연기념물 '경산의 삽살개'(지정 1992-03-10). [공식] 같은 기관 영문 페이지 제목은 'Sapsari Dog of Gyeongsan', 본문은 'Sapsaree'와 'Sapsalgae'를 함께 씀. [추론] 품종명으로 본문 표기 'Sapsaree'를 제안하고, 초안 코드 DOG_SAPUSALI는 어느 공식 표기와도 맞지 않아 DOG_SAPSAREE로 바꿀 것을 제안. [관찰] FCI·AKC·RKC·UKC 목록에는 없음. 차이: 코드·영어명.",
+      "evidence_notes": "[한국품종 노트] [공식] 국가유산청 천연기념물 '경산의 삽살개'(지정 1992-03-10). [공식] 같은 기관 영문 페이지 제목은 'Sapsari Dog of Gyeongsan', 본문은 'Sapsaree'와 'Sapsalgae'를 함께 씀. [추론] 품종명으로 본문 표기 'Sapsaree'를 제안하고, 초안 코드 DOG_SAPUSALI는 어느 공식 표기와도 맞지 않아 DOG_SAPSAREE로 바꿀 것을 제안. [관찰] FCI·AKC·RKC·UKC 목록에는 없음. 차이: 코드·영어명. [사용자 결정 2026-11-01, 2단계 확인 B] AI 추천 대상에서만 뺌(직접 선택·검색 그룹은 그대로). 공공 테이블 1,234행 중 이 품종 라벨은 0행(2026-11-01 조회)인데, 이전 기본 설정의 SigLIP 2는 공공 벡터가 있는 개 사진의 35%에서 상위 3에 이 품종을 올림(2단계 측정, 참고 문서/reports/261101_품종분류_2단계_평가.md).",
       "source_anomalies": []
     },
     {
@@ -4335,7 +4337,7 @@
       "classification_status": "confirmed",
       "is_mixed": false,
       "is_umbrella": false,
-      "ai_prompt_eligible": true,
+      "ai_prompt_eligible": false,
       "evidence_urls": [
         "https://www.jeju.go.kr/livestock/content/jejudog.htm",
         "https://www.korea.kr/briefing/policyBriefingView.do?newsId=156247838",
@@ -4343,7 +4345,7 @@
         "https://www.khs.go.kr/cha/SearchKindOpenapiList.do?pageUnit=100&ccbaMnm1=%EC%A0%9C%EC%A3%BC%EA%B0%9C",
         "https://www.khs.go.kr/cha/SearchKindOpenapiList.do?pageUnit=100&ccbaMnm1=%EC%A0%9C%EC%A3%BC%EA%B2%AC"
       ],
-      "evidence_notes": "[한국품종 노트] [공식] 제주특별자치도 축산생명연구원은 '제주개(Jeju Native Dog)'를 보유가축으로 보존(1986년 3두로 시작, 2025-06 기준 78두). [공식] 2018 정부 브리핑은 제주개를 토종개 7종에 넣었고, 천연기념물로는 진돗개·삽살개·경주동경이만 들었음. [관찰] 국가유산 API(시도 지정 포함 검색)에서 '제주개'·'제주견' 0건 → [추론] 지정 유산 아님. [추론] 한국 공공기관 자료가 한 품종으로 다루므로 confirmed 제안(초안 probable). 견종 단체 공인은 없음. 차이: 영어명·상태. [2라운드 2026-11-01] 농촌진흥청 2019-07-24 보도자료 본문(첨부 HWP): '제주개는 한국 토종개와 유전적 거리가 가까웠으며 독립적인 품종으로 보였다' [공식]. 같은 문서는 토종개 7품종 중 제주개 등 3품종이 천연기념물 미지정이라고 적는다 [공식].",
+      "evidence_notes": "[한국품종 노트] [공식] 제주특별자치도 축산생명연구원은 '제주개(Jeju Native Dog)'를 보유가축으로 보존(1986년 3두로 시작, 2025-06 기준 78두). [공식] 2018 정부 브리핑은 제주개를 토종개 7종에 넣었고, 천연기념물로는 진돗개·삽살개·경주동경이만 들었음. [관찰] 국가유산 API(시도 지정 포함 검색)에서 '제주개'·'제주견' 0건 → [추론] 지정 유산 아님. [추론] 한국 공공기관 자료가 한 품종으로 다루므로 confirmed 제안(초안 probable). 견종 단체 공인은 없음. 차이: 영어명·상태. [2라운드 2026-11-01] 농촌진흥청 2019-07-24 보도자료 본문(첨부 HWP): '제주개는 한국 토종개와 유전적 거리가 가까웠으며 독립적인 품종으로 보였다' [공식]. 같은 문서는 토종개 7품종 중 제주개 등 3품종이 천연기념물 미지정이라고 적는다 [공식]. [사용자 결정 2026-11-01, 2단계 확인 B] AI 추천 대상에서만 뺌(직접 선택·검색 그룹은 그대로). 공공 테이블 1,234행 중 이 품종 라벨은 0행(2026-11-01 조회)인데, 이전 기본 설정의 SigLIP 2는 공공 벡터가 있는 개 사진의 64%에서 상위 3에 이 품종을 올림(2단계 측정, 참고 문서/reports/261101_품종분류_2단계_평가.md).",
       "source_anomalies": []
     },
     {
@@ -5528,7 +5530,7 @@
       "classification_status": "confirmed",
       "is_mixed": false,
       "is_umbrella": false,
-      "ai_prompt_eligible": true,
+      "ai_prompt_eligible": false,
       "evidence_urls": [
         "https://www.khs.go.kr/cha/SearchKindOpenapiList.do?ccbaKdcd=16&ccbaMnm1=%ED%92%8D%EC%82%B0",
         "https://www.khs.go.kr/cha/SearchKindOpenapiDt.do?ccbaKdcd=16&ccbaAsno=0001280000000&ccbaCtcd=ZZ",
@@ -5539,7 +5541,7 @@
         "https://blog.naver.com/gounikorea/221693237766",
         "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156342738"
       ],
-      "evidence_notes": "[한국품종 노트] [공식] 국가유산포털에 천연기념물 '풍산견'(지정·해제일 모두 1962-12-03, 소재지 '함남 풍산군') 기록이 있음. [공식] 2018 정부 브리핑은 '함경남도의 풍산개'를 국내 보존 토종개 7종에 넣음. [공식] korea.net은 영문으로 'Pungsan (풍산개)'라고 씀. [미검증] '북한 천연기념물 제368호'는 언론 보도만 있고 공식 원문을 못 찾음. [추론] 원본명 '풍산견'은 국가유산 기록 명칭과 같고 공공기관 자료가 한 품종으로 다루므로 confirmed 제안. 단 남한 지정은 해제 상태이고 견종 단체 공인은 없음. 차이: 영어명·상태. [2라운드 2026-11-01] 청와대 공식 블로그(2018-10-01)가 '풍산개는 북한 천연기념물 제368호로 지정되어 있습니다', 통일부 공식 블로그(2019-10-30)가 '천연기념물 제368호로 지정된 풍산개'라고 적었다 [공식]. 농촌진흥청 2019-07-24 보도자료 첨부문서도 '풍산개(북한)는 천연기념물로 지정됐다'고 적는다 [공식]. 북한의 지정 원문은 보지 못했다 [미검증].",
+      "evidence_notes": "[한국품종 노트] [공식] 국가유산포털에 천연기념물 '풍산견'(지정·해제일 모두 1962-12-03, 소재지 '함남 풍산군') 기록이 있음. [공식] 2018 정부 브리핑은 '함경남도의 풍산개'를 국내 보존 토종개 7종에 넣음. [공식] korea.net은 영문으로 'Pungsan (풍산개)'라고 씀. [미검증] '북한 천연기념물 제368호'는 언론 보도만 있고 공식 원문을 못 찾음. [추론] 원본명 '풍산견'은 국가유산 기록 명칭과 같고 공공기관 자료가 한 품종으로 다루므로 confirmed 제안. 단 남한 지정은 해제 상태이고 견종 단체 공인은 없음. 차이: 영어명·상태. [2라운드 2026-11-01] 청와대 공식 블로그(2018-10-01)가 '풍산개는 북한 천연기념물 제368호로 지정되어 있습니다', 통일부 공식 블로그(2019-10-30)가 '천연기념물 제368호로 지정된 풍산개'라고 적었다 [공식]. 농촌진흥청 2019-07-24 보도자료 첨부문서도 '풍산개(북한)는 천연기념물로 지정됐다'고 적는다 [공식]. 북한의 지정 원문은 보지 못했다 [미검증]. [사용자 결정 2026-11-01, 2단계 확인 B] AI 추천 대상에서만 뺌(직접 선택·검색 그룹은 그대로). 공공 테이블 1,234행 중 이 품종 라벨은 2행(2026-11-01 조회)인데, 이전 기본 설정의 SigLIP 2는 공공 벡터가 있는 개 사진의 30%에서 상위 3에 이 품종을 올림(2단계 측정, 참고 문서/reports/261101_품종분류_2단계_평가.md).",
       "source_anomalies": []
     },
     {

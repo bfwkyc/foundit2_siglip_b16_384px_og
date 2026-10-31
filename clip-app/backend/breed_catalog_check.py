@@ -4,11 +4,15 @@ Usage:
     python breed_catalog_check.py                 # source + catalog checks
     python breed_catalog_check.py --write-issues  # also write data/breed_source_issues.md
     python breed_catalog_check.py --db            # also map every live kindcd (reads the DB only)
+    python breed_catalog_check.py --db --write-prior VERSION
+                                                  # also write data/breed_prior.json from the live labels,
+                                                  # then pin VERSION and the printed sha256 in prompt_catalog.json
 
 Exits with status 1 when any check fails.
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import logging
@@ -17,6 +21,8 @@ import re
 import sys
 from collections import Counter, defaultdict
 from urllib.parse import urlparse
+
+import prompt_catalog
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -346,6 +352,31 @@ def check_catalog(
     return errors
 
 
+def check_prompt_pin(catalog: dict, check_prior: bool = True) -> list[str]:
+    """Once the catalog names a prompt catalog version, that prompt catalog must match this mapping.
+
+    check_prior=False skips the stale-prior check while --write-prior is about to rebuild the prior.
+    """
+    version = catalog.get("prompt_catalog_version")
+    if version is None:
+        return []
+    if not os.path.isfile(prompt_catalog.PROMPT_CATALOG_PATH):
+        return [f"prompt_catalog_version {version} is set but data/prompt_catalog.json is missing"]
+    prompts = prompt_catalog.load_json(prompt_catalog.PROMPT_CATALOG_PATH)
+    errors = []
+    if prompts.get("prompt_catalog_version") != version:
+        errors.append(f"prompt_catalog_version {version} != prompt catalog {prompts.get('prompt_catalog_version')}")
+    if prompts.get("breed_mapping_version") != catalog.get("breed_mapping_version"):
+        errors.append("prompt catalog breed_mapping_version differs from this catalog")
+    if prompts.get("breed_source_sha256") != prompt_catalog.breed_source_sha256(catalog):
+        errors.append("prompt catalog breed_source_sha256 differs: rerun prompt_catalog_check.py and update the pin")
+    if check_prior and os.path.isfile(prompt_catalog.BREED_PRIOR_PATH):
+        prior = prompt_catalog.load_json(prompt_catalog.BREED_PRIOR_PATH)
+        if prior.get("breed_mapping_version") != catalog.get("breed_mapping_version"):
+            errors.append("data/breed_prior.json was built from another breed_mapping_version: rerun --db --write-prior")
+    return errors
+
+
 def quote(name: str) -> str:
     """Show a name with its exact spacing."""
     return json.dumps(name, ensure_ascii=False)
@@ -486,8 +517,8 @@ def write_issues(source_items: list[dict], anomalies: dict[str, list[str]], entr
     logger.info("Wrote %s", ISSUES_PATH)
 
 
-def check_database(entries: list[dict]) -> list[str]:
-    """Read every kindcd from the public table and report rows the catalog cannot map."""
+def check_database(entries: list[dict]) -> tuple[list[str], dict]:
+    """Read every kindcd from the public table, report rows the catalog cannot map, and count rows per search group."""
     from dotenv import load_dotenv
     from supabase import create_client
 
@@ -495,7 +526,7 @@ def check_database(entries: list[dict]) -> list[str]:
     supabase_url = os.getenv("SUPABASE_URL")
     supabase_key = os.getenv("SUPABASE_KEY")
     if not supabase_url or not supabase_key:
-        return ["SUPABASE_URL and SUPABASE_KEY must be set in .env to use --db"]
+        return ["SUPABASE_URL and SUPABASE_KEY must be set in .env to use --db"], {}
     supabase = create_client(supabase_url, supabase_key)
 
     rows = []
@@ -517,6 +548,7 @@ def check_database(entries: list[dict]) -> list[str]:
     errors = []
     type_mismatches = Counter()
     group_counts = Counter()
+    counts_by_type = {animal_type: Counter() for animal_type in ANIMAL_TYPE_KO}
     mapped_rows = 0
     for row in rows:
         entry = entry_by_code.get(row.get("kindcd"))
@@ -524,6 +556,7 @@ def check_database(entries: list[dict]) -> list[str]:
             continue
         mapped_rows += 1
         group_counts[entry["normalized_breed_group_code"]] += 1
+        counts_by_type[entry["animal_type"]][entry["normalized_breed_group_code"]] += 1
         row_type = UPKIND_TO_ANIMAL_TYPE.get(row.get("upkindcd"))
         if row_type != entry["animal_type"]:
             type_mismatches[(row.get("kindcd"), row.get("upkindcd"))] += 1
@@ -541,7 +574,49 @@ def check_database(entries: list[dict]) -> list[str]:
         errors.append(f"DB: kindcd {kindcd!r} with upkindcd {upkindcd!r} disagrees with the catalog animal_type ({count} rows)")
     for group_code, count in group_counts.most_common():
         logger.info("DB group %s: %d rows", group_code, count)
-    return errors
+    stats = {
+        "rows": len(rows),
+        "mapped_rows": mapped_rows,
+        "counts": {animal_type: dict(counts.most_common()) for animal_type, counts in counts_by_type.items()},
+    }
+    return errors, stats
+
+
+def write_prior(catalog: dict, stats: dict, version: str) -> list[str]:
+    """Write the shelter-label counts that breed_classifier.py turns into a per-group log prior."""
+    if os.path.isfile(prompt_catalog.BREED_PRIOR_PATH):
+        existing = prompt_catalog.load_json(prompt_catalog.BREED_PRIOR_PATH)
+        if existing.get("breed_prior_version") == version and existing.get("counts") != stats["counts"]:
+            return [f"breed prior {version} already exists with other counts: choose a new version"]
+    prior = {
+        "breed_prior_version": version,
+        "description": (
+            "공공 테이블의 보호소 품종 라벨(kindcd)을 검색 그룹별로 센 수. breed_classifier.py가 축종마다 "
+            "log((수+α)/(합+α×그룹 수))에 가중치를 곱해 품종 그룹 점수에 더한다(prompt_catalog.json의 "
+            "aggregation.group_prior). breed_catalog_check.py --db --write-prior로 만든다. 직접 고치지 않는다."
+        ),
+        "breed_mapping_version": catalog["breed_mapping_version"],
+        "source": {
+            "table": TABLE_NAME,
+            "rows": stats["rows"],
+            "mapped_rows": stats["mapped_rows"],
+            "created_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+        "counts": stats["counts"],
+    }
+    with open(prompt_catalog.BREED_PRIOR_PATH, "w", encoding="utf-8", newline="\n") as file:
+        json.dump(prior, file, ensure_ascii=False, indent=2)
+        file.write("\n")
+    logger.info(
+        "Wrote %s (version %s, %d rows). Pin it in prompt_catalog.json aggregation.group_prior: "
+        "breed_prior_version=%s counts_sha256=%s",
+        prompt_catalog.BREED_PRIOR_PATH,
+        version,
+        stats["rows"],
+        version,
+        prompt_catalog.breed_prior_sha256(prior),
+    )
+    return []
 
 
 def main() -> int:
@@ -549,7 +624,10 @@ def main() -> int:
     parser.add_argument("--catalog", default=CATALOG_PATH, help="catalog path")
     parser.add_argument("--write-issues", action="store_true", help="write data/breed_source_issues.md")
     parser.add_argument("--db", action="store_true", help="map every live kindcd (reads the DB only)")
+    parser.add_argument("--write-prior", metavar="VERSION", help="with --db: write data/breed_prior.json")
     args = parser.parse_args()
+    if args.write_prior and not args.db:
+        parser.error("--write-prior needs --db")
 
     kind_items, errors = load_kind_api_items()
     website_items, website_errors = load_website_items()
@@ -563,13 +641,20 @@ def main() -> int:
             catalog = json.load(file)
         entries = catalog.get("entries", [])
         errors += check_catalog(catalog, source_items, anomalies)
+        errors += check_prompt_pin(catalog, check_prior=not args.write_prior)
     else:
         errors.append(f"Catalog not found: {args.catalog}")
 
     if args.write_issues:
         write_issues(source_items, anomalies, entries)
     if args.db:
-        errors += check_database(entries)
+        db_errors, stats = check_database(entries)
+        errors += db_errors
+        if args.write_prior:
+            if errors:
+                logger.error("Not writing the breed prior: fix the errors first")
+            else:
+                errors += write_prior(catalog, stats, args.write_prior)
 
     for error in errors:
         logger.error(error)
