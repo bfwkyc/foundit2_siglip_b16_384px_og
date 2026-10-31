@@ -747,4 +747,9 @@ if __name__ == '__main__':
         legacy_model,
         clip_service.device,
     )
-    app.run(host='0.0.0.0', port=port, debug=True)
+    # debug는 FLASK_DEBUG=1일 때만 켠다. reloader는 모델을 두 번 로드하므로 항상 끈다.
+    debug_mode = os.getenv('FLASK_DEBUG', '0') == '1'
+    logger.info("Flask debug: %s, reloader: off", debug_mode)
+    if debug_mode:
+        logger.warning("FLASK_DEBUG=1: 오류 시 traceback이 외부 요청에도 노출됩니다. 터널 공개 중에는 끄세요.")
+    app.run(host='0.0.0.0', port=port, debug=debug_mode, use_reloader=False)
