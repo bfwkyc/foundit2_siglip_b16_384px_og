@@ -33,7 +33,7 @@
    - 제약·인덱스 이름은 옛 이름 그대로다: `api_animal_data_siglip_b_16_384px_user_pkey`, `api_animal_data_siglip_b_16_384px_user_image_hash_key`.
    - 뒤의 기록(`20250603120313`, `20260926103212`)은 새 이름을 쓰므로, 이름 변경 없이는 이 두 기록을 적용할 수 없다.
    - 당시 실행됐을 SQL(실행하지 않음): `ALTER TABLE public.api_animal_data_siglip_b_16_384px_user RENAME TO upload_user_siglip_b_16_384px;`
-2. **사용자 테이블의 RLS가 기록 없이 꺼져 있다.** `20250527020628`은 RLS를 켰지만 지금은 꺼져 있고, 끈 기록은 없다. 정책 2개(`Allow all access to service_role`, `Allow public read access`)는 남아 있지만 RLS가 꺼져 있어 적용되지 않는다. RLS를 다시 켤지는 정책을 설계한 뒤 따로 정한다(가이드라인 §5.5). → 해결 (2026-11-02, 사용자 승인): `20261101153315`로 RLS를 켜고 `Allow public read access` 정책을 지웠다. 공공 테이블 `api_animal_data_siglip_b_16_384px`도 RLS가 꺼져 있어 `20261101153416`으로 함께 켰다. 두 테이블 모두 anon·authenticated용 정책은 없다.
+2. **사용자 테이블의 RLS가 기록 없이 꺼져 있다.** `20250527020628`은 RLS를 켰지만 지금은 꺼져 있고, 끈 기록은 없다. 정책 2개(`Allow all access to service_role`, `Allow public read access`)는 남아 있지만 RLS가 꺼져 있어 적용되지 않는다. RLS를 다시 켤지는 정책을 설계한 뒤 따로 정한다(가이드라인 §5.5). → 해결 (2026-11-02, 사용자 승인): `20261101153315`로 RLS를 켜고 `Allow public read access` 정책을 지웠다. 공공 테이블 `api_animal_data_siglip_b_16_384px`도 RLS가 꺼져 있어 `20261101153416`으로 함께 켰다. 두 테이블 모두 anon·authenticated용 정책은 없다. 이어서 `20261101170601`로 두 테이블에서 anon·authenticated의 권한을 모두 거뒀다(GraphQL 노출 경고 4건 해소).
 3. **기록 없이 만들어진 RPC 5개.** 코드에서 쓰지 않는다. 실제 정의는 `manual/unused_rpcs_not_in_history.sql`에 있다.
    - `match_api_animal_data_clip_h_14_og_2`: 지금 없는 테이블 `api_animal_data_clip_h_14`를 읽는다(호출하면 오류). 그 테이블도 기록에 없다.
    - `match_api_animal_data_siglip_b_16_384px_og_3`: 지금 테이블에 없는 열(`filename`, `noticecomment`, `chargenm`, `officetel`)을 읽고, 날짜 열 3개를 `date`로 돌려준다(실제 열은 `text`). 호출하면 오류가 난다. 기록에 같은 본문이 없다.
@@ -52,8 +52,8 @@
 
 | 객체 | 기록 |
 |---|---|
-| 테이블 `api_animal_data_siglip_b_16_384px` | 생성 `20250521041019`, 변경 `20260907121431`·`20260926103155`·`20260926120049`·`20261101153416`(RLS 켜기, 2026-11-02) |
-| 테이블 `upload_user_siglip_b_16_384px` | 생성 `20250527020628`(옛 이름), 변경 `20250603120313`·`20260926103212`·`20261101111725`(품종 분류 칸 8개, 2026-11-01)·`20261101153315`(RLS 켜기, 공개 읽기 정책 삭제, 2026-11-02) |
+| 테이블 `api_animal_data_siglip_b_16_384px` | 생성 `20250521041019`, 변경 `20260907121431`·`20260926103155`·`20260926120049`·`20261101153416`(RLS 켜기, 2026-11-02)·`20261101170601`(anon·authenticated 권한 회수, 2026-11-02) |
+| 테이블 `upload_user_siglip_b_16_384px` | 생성 `20250527020628`(옛 이름), 변경 `20250603120313`·`20260926103212`·`20261101111725`(품종 분류 칸 8개, 2026-11-01)·`20261101153315`(RLS 켜기, 공개 읽기 정책 삭제, 2026-11-02)·`20261101170601`(anon·authenticated 권한 회수, 2026-11-02) |
 | RPC `match_api_animal_data_siglip2` (현재 검색) | `20260926103155`. 본문이 실제 DB와 바이트 단위로 같다 |
 | RPC `match_api_animal_data_siglip_b_16_384px` (SigLIP 1, 롤백용) | `20260907122214`. 본문이 실제 DB와 바이트 단위로 같다 |
 | HNSW 인덱스 `api_animal_data_siglip2_embedding_hnsw`, `api_animal_data_siglip2_embedding_2_hnsw` | `20260926103155` |
