@@ -23,6 +23,8 @@ BREED_PRIOR_PATH = os.path.join(DATA_DIR, "breed_prior.json")
 
 ANIMAL_TYPES = ("dog", "cat", "other")
 BREED_ANIMAL_TYPES = ("dog", "cat")
+# Public API upkindcd codes (the frontend sends the same codes) -> classifier animal types.
+UPKIND_TO_ANIMAL_TYPE = {"417000": "dog", "422400": "cat", "429900": "other"}
 NORMALIZATIONS = ("punctuation", "lowercase_only")
 BREED_AGGREGATIONS = ("prototype", "max", "mean", "topk_mean", "log_mean_exp", "plan")
 ANIMAL_TYPE_AGGREGATIONS = ("max", "mean", "topk_mean", "log_mean_exp")

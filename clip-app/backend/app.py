@@ -7,8 +7,10 @@ import traceback
 import json
 import time
 import math
+import functools
+import threading
 from datetime import datetime
-from clip_service import clip_service
+from clip_service import clip_service, LEGACY_SIGLIP1_ENABLED
 # from clip_service import supabase # supabase 객체를 직접 사용하려면 주석 해제 또는 clip_service.supabase 사용
 import tempfile
 from dotenv import load_dotenv
@@ -19,7 +21,15 @@ import uuid
 from io import BytesIO
 import re
 from PIL import Image
-from siglip2_service import get_siglip2_service
+from postgrest.exceptions import APIError
+import prompt_catalog as pc
+from breed_classifier import get_breed_classifier, get_breed_classifier_status
+from siglip2_service import (
+    SIGLIP2_EMBEDDING_DIM,
+    SIGLIP2_MODEL_NAME,
+    SIGLIP2_MODEL_REVISION,
+    get_siglip2_service,
+)
 
 # app.py 자체에서 백엔드 환경 변수를 명시적으로 로드합니다.
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
@@ -58,16 +68,62 @@ ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg'}
 # 앱 설정
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 최대 16MB 파일 허용
 
-# SigLIP 1 CLIPService singleton is imported from clip_service.
+USER_IMAGE_TABLE = 'upload_user_siglip_b_16_384px'
+# PostgreSQL unique_violation: 같은 image_hash를 두 요청이 동시에 처음 넣을 때 난다.
+UNIQUE_VIOLATION = '23505'
+
+# SigLIP 1 CLIPService singleton is imported from clip_service (Supabase 연결용, SigLIP 1 모델은 롤백 때만).
 siglip2_service_instance = None
+_siglip2_lock = threading.Lock()
 
 
 def get_siglip2_embedding_service():
-    """Return the lazy-loaded SigLIP 2 service singleton."""
+    """Return the SigLIP 2 service singleton (서버 시작 때 한 번 만든다).
+
+    python app.py가 아닌 방식으로 띄워 첫 요청에서 만들 때도 동시 요청이 모델을 두 번 올리지 않게 잠근다.
+    """
     global siglip2_service_instance
     if siglip2_service_instance is None:
-        siglip2_service_instance = get_siglip2_service()
+        with _siglip2_lock:
+            if siglip2_service_instance is None:
+                siglip2_service_instance = get_siglip2_service()
     return siglip2_service_instance
+
+
+def legacy_siglip1_route(view):
+    """SigLIP 1 라우트는 ENABLE_LEGACY_SIGLIP1=1일 때만 동작하고, 아니면 410을 돌려준다(기획 §4.2)."""
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+        if not LEGACY_SIGLIP1_ENABLED:
+            return jsonify({
+                'error': 'SigLIP 1 경로는 꺼져 있습니다. /api/upload_user_image와 /api/search_public_animals(SigLIP 2)를 쓰세요.'
+            }), 410
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def ai_animal_type_fields(embedding):
+    """(공개 응답 칸, DB 칸) 형태로 SigLIP 2 벡터의 AI 축종을 돌려준다.
+
+    분류기를 만들지 못했거나 판별이 실패하면 예측 없이 돌려주고 업로드는 계속한다(기획 §14).
+    """
+    empty = ({'ai_predicted_animal_type': None, 'animal_type_candidates': []}, {})
+    try:
+        result = get_breed_classifier().classify_animal_type(embedding)
+    except Exception as error:
+        logger.warning(f"AI 축종 판별을 건너뜁니다: {type(error).__name__}: {error}")
+        return empty
+    return result.public_dict(), {
+        'ai_predicted_animal_type': result.predicted,
+        'prompt_catalog_version': result.meta['prompt_catalog_version'],
+    }
+
+
+@functools.lru_cache(maxsize=1)
+def breed_code_animal_types():
+    """breed_catalog.json의 정규화 품종 코드 → 축종(dog/cat/other)."""
+    classes = pc.breed_classes(pc.load_json(pc.BREED_CATALOG_PATH))
+    return {code: info['animal_type'] for code, info in classes.items()}
 
 def allowed_file(filename):
     """
@@ -93,23 +149,30 @@ def parse_embedding_value(value, field_name):
 @app.route('/api/health', methods=['GET'])
 def health_check():
     """
-    서버 상태 확인 엔드포인트
+    서버 상태 확인 엔드포인트. 모델이나 분류기를 새로 만들지 않고 지금 상태만 알려 준다.
     """
-    active_model = os.getenv(
-        'SIGLIP2_MODEL_NAME',
-        'google/siglip2-so400m-patch16-384',
-    )
     legacy_model = os.getenv(
         'MODEL_NAME',
         'google/siglip-base-patch16-384',
     )
+    service = siglip2_service_instance
+    breed_classifier_status = get_breed_classifier_status()
+    healthy = service is not None and breed_classifier_status['ready']
     return jsonify({
-        'status': 'ok',
-        'model': active_model,
-        'active_model': active_model,
+        'status': 'ok' if healthy else 'degraded',
+        'model': SIGLIP2_MODEL_NAME,
+        'active_model': SIGLIP2_MODEL_NAME,
         'legacy_model': legacy_model,
-        'embedding_dim': 1152,
-        'device': clip_service.device,
+        'embedding_dim': SIGLIP2_EMBEDDING_DIM,
+        'device': str(service.device) if service is not None else None,
+        'siglip2': {
+            'loaded': service is not None,
+            'model': SIGLIP2_MODEL_NAME,
+            'revision': SIGLIP2_MODEL_REVISION,
+            'embedding_dim': SIGLIP2_EMBEDDING_DIM,
+        },
+        'breed_classifier': breed_classifier_status,
+        'legacy_siglip1_enabled': LEGACY_SIGLIP1_ENABLED,
     })
 
 @app.route('/api/models', methods=['GET'])
@@ -134,6 +197,7 @@ def get_models():
     })
 
 @app.route('/api/embed', methods=['POST'])
+@legacy_siglip1_route
 def embed():
     """
     이미지 및 텍스트 임베딩 생성
@@ -180,6 +244,7 @@ def embed():
     })
 
 @app.route('/api/search', methods=['POST'])
+@legacy_siglip1_route
 def search():
     """
     이미지 및 텍스트로 검색
@@ -233,6 +298,7 @@ def search():
             os.remove(filepath)
 
 @app.route('/api/store', methods=['POST'])
+@legacy_siglip1_route
 def store():
     """
     데이터베이스에 임베딩 저장
@@ -283,6 +349,7 @@ def store():
             os.remove(filepath)
 
 @app.route('/api/process_dataset', methods=['POST'])
+@legacy_siglip1_route
 def process_dataset():
     """
     데이터셋 처리 및 임베딩 저장
@@ -457,13 +524,96 @@ def image_proxy():
         traceback.print_exc()
         return jsonify({'error': 'An unexpected error occurred while retrieving the image'}), 500
 
+def find_user_image_by_hash(supabase_client, image_hash):
+    """같은 해시의 사용자 이미지 행(필요한 칸만) 또는 None."""
+    response = supabase_client.table(USER_IMAGE_TABLE) \
+        .select('user_image_id, image_embedding_siglip2, ai_predicted_animal_type') \
+        .eq('image_hash', image_hash) \
+        .execute()
+    return response.data[0] if response.data else None
+
+
+def upload_response_fields(ai_public):
+    """업로드 응답(새 행·중복)에 공통으로 더하는 칸. 점수는 넣지 않는다."""
+    return {'embedding_model': 'siglip2', 'embedding_dim': SIGLIP2_EMBEDDING_DIM, **ai_public}
+
+
+def duplicate_upload_response(supabase_client, row, image_bytes):
+    """이미 있는 행으로 응답한다. SigLIP 2 벡터나 AI 축종이 비어 있는 옛 행은 채운다."""
+    user_image_id = row['user_image_id']
+    try:
+        siglip2_embedding = parse_embedding_value(
+            row.get('image_embedding_siglip2'),
+            '기존 SigLIP 2 임베딩',
+        )
+    except ValueError as embedding_error:
+        logger.error(str(embedding_error))
+        return jsonify({'error': str(embedding_error)}), 500
+
+    updates = {}
+    if siglip2_embedding is None:
+        try:
+            image = Image.open(BytesIO(image_bytes)).convert("RGB")
+            siglip2_embedding = (
+                get_siglip2_embedding_service()
+                .generate_image_embedding_from_image(image)
+                .tolist()
+            )
+        except Exception as siglip2_error:
+            logger.error(
+                "Failed to generate missing SigLIP 2 embedding for "
+                f"user_image_id {user_image_id}: {siglip2_error}"
+            )
+            logger.error(traceback.format_exc())
+            return jsonify({
+                'error': '중복 이미지의 SigLIP 2 임베딩 생성에 실패했습니다.'
+            }), 500
+        updates['image_embedding_siglip2'] = siglip2_embedding
+
+    ai_public, ai_columns = ai_animal_type_fields(siglip2_embedding)
+    stored_animal_type = row.get('ai_predicted_animal_type')
+    if stored_animal_type is None:
+        updates.update(ai_columns)
+    else:
+        # 저장된 AI 값을 그대로 알려 준다(분류기 실패·프롬프트 목록 변경 때도 DB와 응답이 같게).
+        ai_public = {
+            'ai_predicted_animal_type': stored_animal_type,
+            'animal_type_candidates': [stored_animal_type] + [
+                animal_type for animal_type in ai_public['animal_type_candidates']
+                if animal_type != stored_animal_type
+            ],
+        }
+
+    if updates:
+        try:
+            supabase_client.table(USER_IMAGE_TABLE) \
+                .update(updates) \
+                .eq('user_image_id', user_image_id) \
+                .execute()
+            logger.info(f"Filled {sorted(updates)} for duplicate user_image_id: {user_image_id}")
+        except Exception as update_error:
+            logger.error(f"Failed to fill {sorted(updates)} for user_image_id {user_image_id}: {update_error}")
+            if 'image_embedding_siglip2' in updates:
+                return jsonify({
+                    'error': '중복 이미지의 SigLIP 2 임베딩 저장에 실패했습니다.'
+                }), 500
+
+    logger.info(f"Duplicate image detected. Returning existing user_image_id: {user_image_id}")
+    return jsonify({
+        'message': '중복된 이미지입니다. 기존 정보를 사용합니다.',
+        'user_image_id': user_image_id,
+        'embedding': siglip2_embedding,
+        'is_duplicate': True,
+        **upload_response_fields(ai_public),
+    }), 200
+
+
 @app.route('/api/upload_user_image', methods=['POST'])
 def upload_user_image():
     """
-    사용자가 업로드한 이미지를 처리하고, 임베딩을 생성하며,
-    이미지 해시를 기반으로 중복을 확인한 후 Supabase에 저장합니다.
-    중복 이미지가 아닐 경우에만 새로운 user_image_id를 생성하고 저장하며,
-    중복 이미지일 경우 기존 user_image_id와 임베딩을 반환합니다.
+    사용자 이미지를 받아 SHA-256 해시로 중복을 확인하고, 새 이미지면 SigLIP 2 벡터와 AI 축종을 저장합니다.
+    SigLIP 1 벡터는 만들지 않습니다(기획 §4.2). 응답의 embedding은 SigLIP 2 벡터이며 공공 검색에 씁니다.
+    중복 이미지일 경우 기존 user_image_id와 벡터를 반환합니다.
     """
     logger.info("Received request for /api/upload_user_image")
 
@@ -483,10 +633,9 @@ def upload_user_image():
 
     try:
         filename = secure_filename(file.filename)
-        
+
         # 파일을 메모리에서 직접 처리 (임시 파일 저장 X)
         image_bytes = file.read()
-        file.seek(0) # 다음 처리를 위해 파일 포인터 재설정 (필요시)
 
         # 1. 이미지 해시 생성
         image_hash = hashlib.sha256(image_bytes).hexdigest()
@@ -494,93 +643,18 @@ def upload_user_image():
 
         # 2. Supabase에서 이미지 해시로 중복 검사
         supabase_client = clip_service.get_supabase_client()
-        
-        existing_image_query = supabase_client.table('upload_user_siglip_b_16_384px') \
-                                       .select('user_image_id, image_embedding, image_embedding_siglip2') \
-                                       .eq('image_hash', image_hash) \
-                                       .execute()
+        existing_row = find_user_image_by_hash(supabase_client, image_hash)
+        if existing_row:
+            return duplicate_upload_response(supabase_client, existing_row, image_bytes)
 
-        logger.info(f"Supabase query for existing image hash executed. Response: {existing_image_query.data}")
-
-        if existing_image_query.data:
-            existing_image_data = existing_image_query.data[0]
-            user_image_id = existing_image_data['user_image_id']
-            
-            try:
-                image_embedding = parse_embedding_value(
-                    existing_image_data.get('image_embedding'),
-                    '기존 SigLIP 1 임베딩',
-                )
-                siglip2_embedding = parse_embedding_value(
-                    existing_image_data.get('image_embedding_siglip2'),
-                    '기존 SigLIP 2 임베딩',
-                )
-            except ValueError as embedding_error:
-                logger.error(str(embedding_error))
-                return jsonify({'error': str(embedding_error)}), 500
-
-            if siglip2_embedding is None:
-                try:
-                    image = Image.open(BytesIO(image_bytes)).convert("RGB")
-                    siglip2_embedding = (
-                        get_siglip2_embedding_service()
-                        .generate_image_embedding_from_image(image)
-                        .tolist()
-                    )
-                    supabase_client.table('upload_user_siglip_b_16_384px') \
-                        .update({'image_embedding_siglip2': siglip2_embedding}) \
-                        .eq('user_image_id', user_image_id) \
-                        .execute()
-                    logger.info(
-                        "Generated missing SigLIP 2 embedding for duplicate "
-                        f"user_image_id: {user_image_id}"
-                    )
-                except Exception as siglip2_error:
-                    logger.error(
-                        "Failed to generate missing SigLIP 2 embedding for "
-                        f"user_image_id {user_image_id}: {siglip2_error}"
-                    )
-                    logger.error(traceback.format_exc())
-                    return jsonify({
-                        'error': '중복 이미지의 SigLIP 2 임베딩 생성에 실패했습니다.'
-                    }), 500
-
-            logger.info(f"Duplicate image detected. Returning existing user_image_id: {user_image_id}")
-            return jsonify({
-                'message': '중복된 이미지입니다. 기존 정보를 사용합니다.',
-                'user_image_id': user_image_id,
-                'embedding': siglip2_embedding,
-                'is_duplicate': True 
-            }), 200
-
-        # 3. 중복이 아니면, 이미지 임베딩 생성
-        image_stream = BytesIO(image_bytes)
-        temp_dir = app.config['UPLOAD_FOLDER']
-        temp_filename = f"{uuid.uuid4().hex}_{filename}"
-        temp_filepath = os.path.join(temp_dir, temp_filename)
-
-        with open(temp_filepath, 'wb') as temp_f:
-            temp_f.write(image_bytes)
-        
-        new_image_embedding = None
-        try:
-            new_image_embedding_array = clip_service.generate_image_embedding(temp_filepath)
-            if hasattr(new_image_embedding_array, 'tolist'):
-                 new_image_embedding = new_image_embedding_array.tolist()
-            else:
-                 new_image_embedding = new_image_embedding_array 
-                 logger.warning(f"generate_image_embedding did not return a numpy array. Type: {type(new_image_embedding_array)}")
-
-        finally:
-            if os.path.exists(temp_filepath):
-                os.remove(temp_filepath)
-        
-        if new_image_embedding is None:
-            logger.error("Failed to generate embedding for new image.")
-            return jsonify({'error': '이미지 임베딩 생성에 실패했습니다.'}), 500
-
+        # 3. 중복이 아니면 SigLIP 2 이미지 벡터와 AI 축종을 만든다 (SigLIP 1은 만들지 않음)
         try:
             image = Image.open(BytesIO(image_bytes)).convert("RGB")
+        except Exception as decode_error:
+            logger.warning(f"Uploaded file is not a readable image: {decode_error}")
+            return jsonify({'error': '이미지 파일을 열 수 없습니다.'}), 400
+
+        try:
             new_siglip2_embedding = (
                 get_siglip2_embedding_service()
                 .generate_image_embedding_from_image(image)
@@ -593,38 +667,54 @@ def upload_user_image():
                 'error': 'SigLIP 2 이미지 임베딩 생성에 실패했습니다.'
             }), 500
 
+        ai_public, ai_columns = ai_animal_type_fields(new_siglip2_embedding)
+
         # 4. 새로운 user_image_id 생성 (UUID 사용)
         new_user_image_id = str(uuid.uuid4())
         logger.info(f"New image. Generated user_image_id: {new_user_image_id}")
 
-        # 5. Supabase에 이미지 메타데이터, 해시, 임베딩 저장
+        # 5. Supabase에 해시, SigLIP 2 벡터, AI 축종 저장 (SigLIP 1 칸 image_embedding은 비워 둔다)
         storage_path = f"user_uploaded_images/{new_user_image_id}_{filename}"
 
         db_insert_data = {
             'user_image_id': new_user_image_id,
             'image_hash': image_hash,
-            'image_embedding': new_image_embedding,
             'image_embedding_siglip2': new_siglip2_embedding,
             'original_filename': filename,
             'uploaded_at': datetime.utcnow().isoformat(),
-            'stored_image_path': storage_path 
+            'stored_image_path': storage_path,
+            **ai_columns,
         }
-        
-        insert_response = supabase_client.table('upload_user_siglip_b_16_384px') \
-                                         .insert(db_insert_data) \
-                                         .execute()
+
+        try:
+            insert_response = supabase_client.table(USER_IMAGE_TABLE) \
+                                             .insert(db_insert_data) \
+                                             .execute()
+        except APIError as insert_error:
+            if insert_error.code != UNIQUE_VIOLATION:
+                raise
+            # 같은 사진을 다른 요청이 먼저 저장했다. 그 행을 중복으로 돌려준다.
+            existing_row = find_user_image_by_hash(supabase_client, image_hash)
+            if not existing_row:
+                raise
+            logger.info("Concurrent upload of the same image; answering with the stored row.")
+            return duplicate_upload_response(supabase_client, existing_row, image_bytes)
 
         if insert_response.data:
-            logger.info(f"Successfully inserted new image metadata to DB. Response: {insert_response.data}")
+            logger.info(
+                f"Inserted new user image {new_user_image_id} "
+                f"(AI animal type: {ai_public['ai_predicted_animal_type']})"
+            )
             return jsonify({
                 'message': '이미지가 성공적으로 업로드되고 처리되었습니다.',
                 'user_image_id': new_user_image_id,
                 'embedding': new_siglip2_embedding,
-                'is_duplicate': False
+                'is_duplicate': False,
+                **upload_response_fields(ai_public),
             }), 201
         else:
-            logger.error(f"Failed to insert new image metadata to DB. Error: {getattr(insert_response, 'error', 'Unknown error')}")
-            return jsonify({'error': f'데이터베이스 저장에 실패했습니다.'}), 500
+            logger.error("Failed to insert new image metadata to DB: empty response.")
+            return jsonify({'error': '데이터베이스 저장에 실패했습니다.'}), 500
 
     except Exception as e:
         logger.error(f"Error in /api/upload_user_image: {e}")
@@ -651,6 +741,27 @@ def save_animal_metadata():
 
     user_image_id = data.get('user_image_id')
 
+    # 사용자 확정 축종은 화면이 보내는 upkindcd에서 서버가 바꿔 넣는다(빈 값·모르는 코드는 NULL).
+    upkindcd = data.get('upkindcd')
+    confirmed_animal_type = pc.UPKIND_TO_ANIMAL_TYPE.get(str(upkindcd)) if upkindcd else None
+    confirmed_breed_code = data.get('user_confirmed_breed_code') or None
+    if confirmed_breed_code is not None:
+        try:
+            breed_animal_types = breed_code_animal_types()
+        except Exception:
+            logger.exception("품종 카탈로그를 읽지 못했습니다.")
+            return jsonify({'error': '품종 카탈로그를 읽지 못했습니다.'}), 500
+        breed_animal_type = (
+            breed_animal_types.get(confirmed_breed_code)
+            if isinstance(confirmed_breed_code, str) else None
+        )
+        if breed_animal_type is None:
+            return jsonify({'error': '알 수 없는 품종 코드입니다.'}), 400
+        if confirmed_animal_type is None:
+            return jsonify({'error': '품종 코드를 보내려면 축종(upkindcd)도 함께 보내야 합니다.'}), 400
+        if breed_animal_type != confirmed_animal_type:
+            return jsonify({'error': '품종 코드의 축종이 선택한 축종과 다릅니다.'}), 400
+
     metadata_to_save = {
         'name': data.get('name'),
         'upkindnm': data.get('upkindnm'),
@@ -663,7 +774,12 @@ def save_animal_metadata():
         'missing_date': data.get('missing_date'),
         'missing_location': data.get('missing_location'),
         'missing_details': data.get('missing_details'),
+        # 사용자 확정값. AI 칸(ai_*)은 이 API에서 쓰지 않는다(AI 값으로 확정값을 덮어쓰지 않음, 기획 §12.3).
+        'user_confirmed_animal_type': confirmed_animal_type,
     }
+    # 품종 코드는 요청에 칸이 있을 때만 쓴다(이 칸을 보내지 않는 카드 저장이 확정 품종을 지우지 않게).
+    if 'user_confirmed_breed_code' in data:
+        metadata_to_save['user_confirmed_breed_code'] = confirmed_breed_code
 
     try:
         supabase_client = clip_service.get_supabase_client()
@@ -676,8 +792,12 @@ def save_animal_metadata():
                                      .execute()
         
         if update_response.data:
-            logger.info(f"Successfully updated metadata for user_image_id: {user_image_id}. Response: {update_response.data}")
-            return jsonify({'message': '동물 정보가 성공적으로 업데이트되었습니다.', 'data': update_response.data}), 200
+            logger.info(f"Successfully updated metadata for user_image_id: {user_image_id}.")
+            # 행 전체(벡터·AI 내부 칸)가 아니라 저장한 칸만 돌려준다.
+            return jsonify({
+                'message': '동물 정보가 성공적으로 업데이트되었습니다.',
+                'data': [{'user_image_id': user_image_id, **metadata_to_save}],
+            }), 200
         else:
             if hasattr(update_response, 'error') and update_response.error is not None:
                  logger.error(f"Error updating metadata for user_image_id: {user_image_id}. Error: {update_response.error}")
@@ -689,7 +809,8 @@ def save_animal_metadata():
                                              .maybe_single() \
                                              .execute()
             
-            if check_existence.data:
+            # postgrest 1.0.2의 maybe_single()은 0행이면 None을 돌려준다.
+            if check_existence is not None and check_existence.data:
                 logger.info(f"Metadata for user_image_id: {user_image_id} already up-to-date or no changes applied. Update response was empty but record exists.")
                 return jsonify({'message': '동물 정보가 이미 최신 상태이거나 변경사항이 없습니다.', 'data': []}), 200
             else:
@@ -728,25 +849,36 @@ def get_sigungu():
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 7000))
-    active_model = os.getenv(
-        'SIGLIP2_MODEL_NAME',
-        'google/siglip2-so400m-patch16-384',
-    )
-    legacy_model = os.getenv(
-        'MODEL_NAME',
-        'google/siglip-base-patch16-384',
-    )
-    # 서버 실행
     logger.info(f"CLIP API 서버 시작 (포트 {port})")
+
+    # 요청을 받기 전에 한 스레드에서 모델과 분류기를 한 번만 만든다(동시 첫 요청에 두 번 올라가지 않게).
+    try:
+        siglip2 = get_siglip2_embedding_service()
+    except Exception:
+        logger.exception("SigLIP 2 모델을 불러오지 못해 서버를 시작하지 않습니다.")
+        raise SystemExit(1)
     logger.info(
-        "활성 공공 검색 모델: %s, 임베딩 차원: 1152",
-        active_model,
+        "SigLIP 2: model=%s revision=%s dim=%d device=%s",
+        siglip2.model_name,
+        siglip2.revision,
+        SIGLIP2_EMBEDDING_DIM,
+        siglip2.device,
     )
-    logger.info(
-        "롤백·병행 저장 모델: %s, 디바이스: %s",
-        legacy_model,
-        clip_service.device,
-    )
+    try:
+        classifier = get_breed_classifier()
+        classifier_info = classifier.info()
+        logger.info(
+            "품종 분류기 준비: catalog=%s breed_mapping=%s prompt_catalog=%s breed_prior=%s text_cache_key=%s build=%.2fs",
+            classifier.breed_catalog['catalog_version'],
+            classifier_info['breed_mapping_version'],
+            classifier_info['prompt_catalog_version'],
+            classifier_info['breed_prior_version'],
+            classifier_info['text_cache_key'],
+            classifier_info['build_seconds'],
+        )
+    except Exception:
+        logger.exception("품종 분류기를 만들지 못했습니다. AI 축종 없이 업로드와 검색만 동작합니다.")
+    logger.info("SigLIP 1(롤백용): %s", "켜짐" if LEGACY_SIGLIP1_ENABLED else "꺼짐")
     # debug는 FLASK_DEBUG=1일 때만 켠다. reloader는 모델을 두 번 로드하므로 항상 끈다.
     debug_mode = os.getenv('FLASK_DEBUG', '0') == '1'
     logger.info("Flask debug: %s, reloader: off", debug_mode)

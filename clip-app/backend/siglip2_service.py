@@ -2,6 +2,7 @@
 
 This module is intentionally separate from the legacy CLIPService so the
 768-dimensional SigLIP 1 search path remains available for rollback.
+The weights are pinned to one Hugging Face revision (SIGLIP2_MODEL_REVISION).
 """
 
 from __future__ import annotations
@@ -27,6 +28,11 @@ SIGLIP2_MODEL_NAME = os.getenv(
     "SIGLIP2_MODEL_NAME",
     "google/siglip2-so400m-patch16-384",
 )
+# Same commit as data/prompt_catalog.json, so stored image vectors and prompt vectors share one set of weights.
+SIGLIP2_MODEL_REVISION = os.getenv(
+    "SIGLIP2_MODEL_REVISION",
+    "dd658faac399427308559e2c3ac1e99cbe43845d",
+)
 SIGLIP2_EMBEDDING_DIM = 1152
 
 
@@ -42,21 +48,24 @@ class SigLIP2Service:
 
         self.device = torch.device("cuda")
         self.model_name = SIGLIP2_MODEL_NAME
+        self.revision = SIGLIP2_MODEL_REVISION
 
-        logger.info("Loading SigLIP 2 model: %s", self.model_name)
+        logger.info("Loading SigLIP 2 model: %s (revision %s)", self.model_name, self.revision)
         logger.info("Using device: %s", self.device)
 
         self.model = AutoModel.from_pretrained(
             self.model_name,
+            revision=self.revision,
             torch_dtype=torch.float16,
             low_cpu_mem_usage=True,
         ).to(self.device)
-        self.processor = AutoProcessor.from_pretrained(self.model_name)
+        self.processor = AutoProcessor.from_pretrained(self.model_name, revision=self.revision)
         self.model.eval()
 
         logger.info(
-            "SigLIP 2 model loaded: model=%s dtype=%s device=%s",
+            "SigLIP 2 model loaded: model=%s revision=%s dtype=%s device=%s",
             self.model_name,
+            self.revision,
             torch.float16,
             self.device,
         )

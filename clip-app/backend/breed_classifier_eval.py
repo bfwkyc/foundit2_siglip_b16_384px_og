@@ -33,7 +33,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.poolmanager import PoolManager
 
 import prompt_catalog as pc
-from breed_catalog_check import TABLE_NAME as PUBLIC_TABLE, UPKIND_TO_ANIMAL_TYPE
+from breed_catalog_check import TABLE_NAME as PUBLIC_TABLE
 from breed_classifier import BreedClassifier
 from siglip2_service import get_siglip2_service
 
@@ -161,7 +161,7 @@ def load_public_rows(breed_catalog: dict) -> list[dict]:
     labeled = [
         {
             "desertionno": row["desertionno"],
-            "animal_type": UPKIND_TO_ANIMAL_TYPE.get(row["upkindcd"]),
+            "animal_type": pc.UPKIND_TO_ANIMAL_TYPE.get(row["upkindcd"]),
             "group": group_by_source[row["kindcd"]],
             "colorcd": row.get("colorcd") or "",
             "popfile1": row.get("popfile1"),

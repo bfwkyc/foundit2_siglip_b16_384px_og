@@ -17,12 +17,20 @@ import json
 import traceback
 import time
 import re
+import threading
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # 환경 변수 로드
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
+# SigLIP 1은 새 실행 경로에서 쓰지 않는다(기획 §4.2). 롤백할 때만 ENABLE_LEGACY_SIGLIP1=1로 켠다.
+LEGACY_SIGLIP1_ENABLED = os.getenv("ENABLE_LEGACY_SIGLIP1", "0") == "1"
+
+
+class LegacySiglip1Disabled(RuntimeError):
+    """SigLIP 1 추론이 꺼져 있을 때 SigLIP 1 임베딩을 요청하면 난다."""
 
 # Supabase 클라이언트 초기화
 supabase_url = os.getenv("SUPABASE_URL")
@@ -64,27 +72,13 @@ def load_sido_map():
 
 class CLIPService:
     def __init__(self):
-        # 모델 이름을 직접 지정합니다.
-        # model_name = "openai/clip-vit-large-patch14" # 기존 직접 지정 코드 주석 처리
-        # 환경 변수 사용 코드는 주석 처리하거나 삭제합니다.
-        model_name = os.getenv("MODEL_NAME", "google/siglip-base-patch16-384") # 환경 변수에서 모델 이름 로드
-        # model_name = os.getenv("MODEL_NAME", "openai/clip-vit-large-patch14")
-        logger.info(f"Loading legacy SigLIP 1 model: {model_name}")
+        # SigLIP 1 모델은 여기서 올리지 않는다. 롤백용 경로가 처음 쓸 때 _load_legacy_model()이 올린다.
+        self.model_name = os.getenv("MODEL_NAME", "google/siglip-base-patch16-384")
+        self.model = None
+        self.processor = None
+        self.device = None
+        self._model_lock = threading.Lock()
         try:
-            # CPU 사용 명시 (GPU 사용 시 수정 필요)
-            self.device = "cuda" if torch.cuda.is_available() else "cpu"
-            logger.info(f"Using device: {self.device}")
-
-            # 모델과 프로세서를 로드합니다. low_cpu_mem_usage=True 옵션은 메모리 사용량을 줄여줍니다.
-            self.model = AutoModel.from_pretrained( # CLIPModel -> AutoModel
-                model_name,
-                torch_dtype=torch.float32, # CPU 환경에서는 float32가 더 안정적일 수 있습니다.
-                low_cpu_mem_usage=True
-            ).to(self.device)
-            self.processor = AutoProcessor.from_pretrained(model_name) # CLIPProcessor -> AutoProcessor
-            self.model.eval()  # 평가 모드로 설정
-            logger.info("Legacy SigLIP 1 model and processor loaded successfully.")
-            
             # Supabase 클라이언트를 인스턴스 변수로 할당
             self.supabase = supabase
             self.storage_client = storage_client
@@ -97,8 +91,29 @@ class CLIPService:
             else:
                 logger.info(f"CLIPService에 sido_map 성공적으로 로드됨: {len(self.sido_map)}개 항목.")
         except Exception as e:
-            logger.error(f"Error loading CLIP model or sido_map: {e}")
+            logger.error(f"Error initializing CLIPService (Supabase, storage, sido_map): {e}")
             raise
+
+    def _load_legacy_model(self):
+        """SigLIP 1 모델을 처음 쓸 때 한 번 올린다. 꺼져 있으면 LegacySiglip1Disabled를 낸다."""
+        if not LEGACY_SIGLIP1_ENABLED:
+            raise LegacySiglip1Disabled(
+                "SigLIP 1 추론은 꺼져 있습니다. 롤백할 때만 ENABLE_LEGACY_SIGLIP1=1로 켭니다."
+            )
+        with self._model_lock:
+            if self.model is None:
+                logger.info(f"Loading legacy SigLIP 1 model: {self.model_name}")
+                device = "cuda" if torch.cuda.is_available() else "cpu"
+                model = AutoModel.from_pretrained(
+                    self.model_name,
+                    torch_dtype=torch.float32,
+                    low_cpu_mem_usage=True
+                ).to(device)
+                model.eval()
+                self.processor = AutoProcessor.from_pretrained(self.model_name)
+                self.device = device
+                self.model = model
+                logger.info(f"Legacy SigLIP 1 model loaded on {device}.")
 
     def get_supabase_client(self):
         """Supabase 클라이언트 인스턴스를 반환합니다."""
@@ -176,7 +191,8 @@ class CLIPService:
             return None
 
     def generate_image_embedding(self, image_path: str) -> np.ndarray:
-        """이미지에서 임베딩 벡터 생성"""
+        """이미지에서 SigLIP 1 임베딩 벡터 생성 (롤백용, 꺼져 있으면 LegacySiglip1Disabled)"""
+        self._load_legacy_model()
         try:
             image = Image.open(image_path).convert("RGB")
         except FileNotFoundError:
@@ -197,7 +213,8 @@ class CLIPService:
         return image_embeddings.cpu().numpy().flatten()
 
     def generate_text_embedding(self, text: str) -> np.ndarray:
-        """텍스트에서 임베딩 벡터 생성"""
+        """텍스트에서 SigLIP 1 임베딩 벡터 생성 (롤백용, 꺼져 있으면 LegacySiglip1Disabled)"""
+        self._load_legacy_model()
         inputs = self.processor(text=text, return_tensors="pt", padding=True, truncation=True).to(self.device)
         
         with torch.no_grad():
@@ -613,7 +630,6 @@ class NumpyArrayEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 logger.info(
-    "Legacy SigLIP 1 singleton ready: model=%s device=%s",
-    clip_service.model.__class__.__name__,
-    clip_service.device,
+    "CLIPService ready (Supabase). SigLIP 1 model: %s",
+    "loads on first use" if LEGACY_SIGLIP1_ENABLED else "disabled",
 )

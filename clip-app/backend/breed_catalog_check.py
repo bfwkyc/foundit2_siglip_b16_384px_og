@@ -42,7 +42,6 @@ WEBSITE_FILE = "website_kind_options_20260927.txt"
 # The website snapshot keeps one <select> per line in this order.
 WEBSITE_LINE_ANIMAL_TYPES = ("dog", "cat", "other")
 OPTION_PATTERN = re.compile(r'<option value="(\d+)">([^<]*)</option>')
-UPKIND_TO_ANIMAL_TYPE = {"417000": "dog", "422400": "cat", "429900": "other"}
 
 STATUSES = {"confirmed", "probable", "uncertain", "literal_translation_only"}
 ELIGIBLE_STATUSES = {"confirmed", "probable"}
@@ -557,7 +556,7 @@ def check_database(entries: list[dict]) -> tuple[list[str], dict]:
         mapped_rows += 1
         group_counts[entry["normalized_breed_group_code"]] += 1
         counts_by_type[entry["animal_type"]][entry["normalized_breed_group_code"]] += 1
-        row_type = UPKIND_TO_ANIMAL_TYPE.get(row.get("upkindcd"))
+        row_type = prompt_catalog.UPKIND_TO_ANIMAL_TYPE.get(row.get("upkindcd"))
         if row_type != entry["animal_type"]:
             type_mismatches[(row.get("kindcd"), row.get("upkindcd"))] += 1
 
