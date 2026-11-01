@@ -425,3 +425,13 @@ def get_breed_classifier() -> BreedClassifier:
                     _classifier_error = error
                     raise
     return _classifier
+
+
+def get_breed_classifier_status() -> dict:
+    """State of the process-local classifier for health checks; never builds it."""
+    if _classifier is not None:
+        return {"ready": True, **_classifier.info()}
+    if _classifier_error is not None:
+        # Only the exception type: health is public, and messages can carry server paths.
+        return {"ready": False, "error": type(_classifier_error).__name__}
+    return {"ready": False, "error": None}
