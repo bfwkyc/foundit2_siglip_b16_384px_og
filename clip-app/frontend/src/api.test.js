@@ -29,3 +29,19 @@ test("품종 후보와 품종 목록에는 시간 제한이 있다", async () =>
   expect(axios.get.mock.calls[0][1].timeout).toBe(api.BREED_API_TIMEOUT_MS);
   expect(api.BREED_API_TIMEOUT_MS).toBeGreaterThan(0);
 });
+
+test("품종 우선순위 코드는 있을 때만 검색 요청에 실린다", async () => {
+  const embedding = new Array(1152).fill(0.01);
+
+  await api.searchPublicAnimals(embedding, "", 0.1, "개", ["DOG_SHIBA", "DOG_MIXED"]);
+  expect(axios.post.mock.calls[0][1].breed_codes).toEqual(["DOG_SHIBA", "DOG_MIXED"]);
+  expect(axios.post.mock.calls[0][1].animal_type).toBe("개");
+
+  axios.post.mockClear();
+  await api.searchPublicAnimals(embedding, "", 0.1, "개", []);
+  expect("breed_codes" in axios.post.mock.calls[0][1]).toBe(false);
+
+  axios.post.mockClear();
+  await api.searchPublicAnimals(embedding, "", 0.1, "개");
+  expect("breed_codes" in axios.post.mock.calls[0][1]).toBe(false);
+});

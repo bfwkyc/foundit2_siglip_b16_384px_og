@@ -131,6 +131,17 @@ const useBreedSelection = (userImageId) => {
     }
   };
 
+  // 공공 검색의 품종 우선순위(기획 §10.2~10.3): [고른 품종, 나머지 AI 후보를 순위순으로].
+  // 품종을 고르지 않았으면 빈 목록이라 축종 전체를 이미지 유사도순으로만 검색한다. 같은 묶음 정리와 3개 제한은 서버가 한다.
+  const priorityBreedCodes = breed
+    ? [
+        breed.breed_code,
+        ...candidates
+          .map((item) => item.breed_code)
+          .filter((code) => code !== breed.breed_code),
+      ]
+    : [];
+
   return {
     animalType,
     candidates,
@@ -138,6 +149,7 @@ const useBreedSelection = (userImageId) => {
     breed,
     breedList,
     breedListStatus,
+    priorityBreedCodes,
     selectAnimalType,
     toggleCandidate,
     selectManualBreed,

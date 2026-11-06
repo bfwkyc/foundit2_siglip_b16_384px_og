@@ -23,6 +23,7 @@ import re
 from PIL import Image
 from postgrest.exceptions import APIError
 import prompt_catalog as pc
+import breed_priority as bp
 from breed_classifier import get_breed_classifier, get_breed_classifier_status
 from siglip2_service import (
     SIGLIP2_EMBEDDING_DIM,
@@ -71,6 +72,9 @@ app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 최대 16MB 파일 허용
 USER_IMAGE_TABLE = 'upload_user_siglip_b_16_384px'
 # PostgreSQL unique_violation: 같은 image_hash를 두 요청이 동시에 처음 넣을 때 난다.
 UNIQUE_VIOLATION = '23505'
+# 공공 검색이 받는 최대 행 수(검색 RPC의 match_count 기본값). 품종 우선순위를 쓸 때는 항상 이 값을 쓴다.
+# Supabase는 한 번에 1000행까지만 주므로 clip_service가 쪽 단위(.range)로 이어서 받는다.
+PUBLIC_SEARCH_MAX_MATCH_COUNT = 10000
 
 # SigLIP 1 CLIPService singleton is imported from clip_service (Supabase 연결용, SigLIP 1 모델은 롤백 때만).
 siglip2_service_instance = None
@@ -436,7 +440,7 @@ def search_public_animals():
     sido_code = data.get('sido')  # 프론트엔드에서 'sido'로 보냄
     animal_type = data.get('animal_type') # '축종' 필터 파라미터 추가
     configured_threshold = os.getenv('SIGLIP2_MATCH_THRESHOLD', '0.1')
-    match_count = data.get('match_count', 10000) # match_count 기본값을 10000으로 수정
+    match_count = data.get('match_count', PUBLIC_SEARCH_MAX_MATCH_COUNT) # match_count 기본값은 10000
 
     # query_embedding 타입 확인 및 검증 강화
     if not isinstance(query_embedding, list):
@@ -465,6 +469,26 @@ def search_public_animals():
             'error': '이미지 임베딩에 유효하지 않은 값이 포함되어 있습니다.'
         }), 400
 
+    # 품종 우선순위(기획 §10.2~10.3): breed_codes는 [사용자가 고른 품종, AI 후보…] 순서다.
+    # 없거나 빈 목록이면 우선순위 없이 지금 방식(축종·지역 조건 안에서 이미지 유사도순)으로 검색한다.
+    breed_codes = data.get('breed_codes')
+    priority_groups = []
+    group_tables = None
+    if breed_codes is not None:
+        try:
+            group_tables = bp.get_group_tables()
+        except Exception:
+            logger.exception("Search public animals: 품종 카탈로그를 읽지 못했습니다.")
+            return jsonify({'error': '품종 카탈로그를 읽지 못했습니다.'}), 500
+        try:
+            priority_groups = bp.priority_groups_from_request(breed_codes, animal_type, group_tables)
+        except ValueError as error:
+            logger.warning("Search public animals: invalid breed_codes: %s", error)
+            return jsonify({'error': str(error)}), 400
+    if priority_groups:
+        # 그룹 구성원이 잘려 나가지 않도록 임계값을 넘는 행을 모두 받는다(클라이언트가 준 match_count는 쓰지 않는다).
+        match_count = PUBLIC_SEARCH_MAX_MATCH_COUNT
+
     # sido_code는 필수가 아닐 수 있으므로, 없으면 None 또는 빈 문자열로 처리
     if sido_code == "": # 프론트엔드에서 '전체'의 경우 빈 문자열로 올 수 있음
         sido_code = None
@@ -483,7 +507,7 @@ def search_public_animals():
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
     # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
 
-    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}")
+    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}")
 
     try:
         # SigLIP 2 전용 RPC를 호출하며 기존 SigLIP 1 검색 경로는 보존합니다.
@@ -495,12 +519,28 @@ def search_public_animals():
             match_count=match_count
         )
         
-        processing_time_ms = (time.time() - start_time) * 1000
-        logger.info(f"Public animals search completed in {processing_time_ms:.2f} ms")
+        # 우선순위 묶음이 있으면 [그룹1(유사도순), 그룹2, 그룹3, 그 밖(유사도순)] 순서로 다시 정렬한다. 행은 빼거나 늘리지 않는다.
+        breed_priority_counts = []
+        if priority_groups:
+            results, breed_priority_counts = bp.prioritize_by_breed_groups(
+                results, priority_groups, group_tables.group_by_kindcd
+            )
 
+        processing_time_ms = (time.time() - start_time) * 1000
+        logger.info(
+            f"Public animals search completed in {processing_time_ms:.2f} ms "
+            f"(priority_counts={breed_priority_counts})"
+        )
+
+        # 묶음 이름·점수는 브라우저로 보내지 않는다(기획 §12.2). 우선순위 그룹별 행 수만 알린다.
         return jsonify({
             'results': results,
-            'query_info': {**query_info, 'processing_time_ms': processing_time_ms}
+            'query_info': {
+                **query_info,
+                'processing_time_ms': processing_time_ms,
+                'breed_priority_applied': bool(priority_groups),
+                'breed_priority_counts': breed_priority_counts,
+            }
         })
     except Exception as e:
         logger.error(f"Error during public animals search: {e}")
