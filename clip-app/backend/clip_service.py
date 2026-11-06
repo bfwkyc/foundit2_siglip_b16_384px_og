@@ -19,6 +19,8 @@ import time
 import re
 import threading
 
+from rpc_paging import DEFAULT_PAGE_SIZE, fetch_all_pages
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,10 @@ load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 # SigLIP 1은 새 실행 경로에서 쓰지 않는다(기획 §4.2). 롤백할 때만 ENABLE_LEGACY_SIGLIP1=1로 켠다.
 LEGACY_SIGLIP1_ENABLED = os.getenv("ENABLE_LEGACY_SIGLIP1", "0") == "1"
+
+# 공공 검색 RPC를 한 번에 받는 행 수. Supabase API 설정의 'Max Rows'(기본 1000) 이하여야 한다.
+# 대시보드에서 Max Rows를 더 작게 바꿨다면 같은 값을 환경 변수 SUPABASE_API_MAX_ROWS로 준다.
+PUBLIC_SEARCH_PAGE_SIZE = int(os.getenv("SUPABASE_API_MAX_ROWS", str(DEFAULT_PAGE_SIZE)))
 
 
 class LegacySiglip1Disabled(RuntimeError):
@@ -533,8 +539,23 @@ class CLIPService:
             params["match_count"],
         )
 
-        response = self.supabase.rpc(rpc_function_name, params).execute()
-        results = response.data or []
+        # Supabase는 한 번에 PUBLIC_SEARCH_PAGE_SIZE(Max Rows)행까지만 주므로 쪽 단위로 이어서 받는다.
+        # 순서를 (유사도 내림차순, desertionno)로 고정해야 동점 행이 쪽 사이에서 빠지거나 겹치지 않는다.
+        pages_fetched = 0
+
+        def fetch_page(start: int, end: int):
+            nonlocal pages_fetched
+            pages_fetched += 1
+            return (
+                self.supabase.rpc(rpc_function_name, params)
+                .order("similarity", desc=True)
+                .order("desertionno")
+                .range(start, end)
+                .execute()
+                .data
+            )
+
+        results = fetch_all_pages(fetch_page, params["match_count"], PUBLIC_SEARCH_PAGE_SIZE)
         processing_time_ms = (time.perf_counter() - start_time) * 1000
 
         query_info = {
@@ -550,6 +571,7 @@ class CLIPService:
             ),
             "embedding_model_version": "siglip2",
             "results_count": len(results),
+            "rpc_pages_fetched": pages_fetched,
             "processing_time_ms": processing_time_ms,
         }
         return results, query_info

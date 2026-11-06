@@ -238,17 +238,21 @@ function App() {
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  // 확인한 축종이나 사진이 바뀌면 이전 검색 결과는 지금 조건과 맞지 않으므로 지운다.
-  // (검색 버튼 아래 "검색 조건" 줄은 지금 조건을 보여 주는데 결과가 이전 것이면 어긋나 보인다.)
+  // 확인한 축종·품종이나 사진이 바뀌면 이전 검색 결과는 지금 조건과 맞지 않으므로 지운다.
+  // (검색 버튼 아래 "검색 조건" 줄은 지금 조건을 보여 주는데 결과가 이전 것이면 어긋나 보인다.
+  //  품종은 결과 순서를 정하므로 품종이 바뀌어도 이전 결과는 맞지 않는다.)
   const confirmedImageId = uploadedImageInfo
     ? uploadedImageInfo.userImageId
+    : null;
+  const confirmedBreedCode = breedSelection.breed
+    ? breedSelection.breed.breed_code
     : null;
   useEffect(() => {
     setSearchResults(null);
     setPublicSearchError(null);
     setProcessingTime(null);
     setCurrentPage(1);
-  }, [breedSelection.animalType, confirmedImageId]);
+  }, [breedSelection.animalType, confirmedBreedCode, confirmedImageId]);
 
   const itemsPerPage = 20;
 
@@ -539,6 +543,8 @@ function App() {
         selectedSido,
         matchThreshold,
         animalTypeOption.upkindnm,
+        // 고른 품종이 있으면 [고른 품종, AI 후보…]로 결과 순서를 정한다. 없으면 빈 목록(축종 전체를 유사도순으로).
+        breedSelection.priorityBreedCodes,
       );
       console.log("Raw public API search results from backend:", rawResults); // 백엔드 원본 결과 로깅 추가
 
@@ -831,6 +837,9 @@ function App() {
     // 검색 버튼 아래 안내 문구
     const selectedSidoLabel =
       sidoList.find((sido) => sido.value === selectedSido)?.label || "전체";
+    // 품종 후보가 오기 전에 검색하면 AI 후보가 빠진 채 검색되고, 후보가 도착해도 결과가 다시 정렬되지 않는다.
+    // 그래서 후보를 찾는 동안(보통 1초 안팎)은 검색을 막는다. 후보를 못 받으면(실패) 검색은 열린다.
+    const isLoadingBreedCandidates = breedSelection.candidateStatus === "loading";
     let searchGuideText;
     if (!uploadedImageInfo) {
       searchGuideText = isAnalyzingImage
@@ -838,8 +847,14 @@ function App() {
         : "먼저 위 등록 카드에서 사진을 올려 주세요.";
     } else if (!confirmedAnimalType) {
       searchGuideText = "축종을 먼저 확인해 주세요.";
+    } else if (isLoadingBreedCandidates) {
+      searchGuideText = "품종 후보를 찾는 중입니다…";
     } else {
-      searchGuideText = `검색 조건 — 축종: ${confirmedAnimalType.label} · 시/도: ${selectedSidoLabel}`;
+      // 고른 품종은 결과 순서에 쓰이므로 조건 줄에 보여 준다(시안대로).
+      const breedLabel = breedSelection.breed
+        ? ` · 품종: ${breedSelection.breed.name_ko}`
+        : "";
+      searchGuideText = `검색 조건 — 축종: ${confirmedAnimalType.label}${breedLabel} · 시/도: ${selectedSidoLabel}`;
     }
 
     return (
@@ -1069,7 +1084,8 @@ function App() {
                   disabled={
                     isPublicSearchLoading ||
                     !uploadedImageInfo ||
-                    !confirmedAnimalType
+                    !confirmedAnimalType ||
+                    isLoadingBreedCandidates
                   }
                   aria-describedby="search-guide-text"
                 >

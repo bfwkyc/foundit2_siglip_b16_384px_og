@@ -273,7 +273,7 @@ test("검색은 확인한 축종의 이름(upkindnm)으로 한다", async () => 
 
   fireEvent.click(searchButton());
   await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1));
-  expect(api.searchPublicAnimals).toHaveBeenCalledWith(EMBEDDING, "", 0.1, "고양이");
+  expect(api.searchPublicAnimals).toHaveBeenCalledWith(EMBEDDING, "", 0.1, "고양이", []);
 });
 
 test("품종 추천이 실패해도 검색할 수 있고, 다시 시도로 후보를 받는다", async () => {
@@ -477,4 +477,130 @@ test("분석 중에 사진을 바꾸면 먼저 보낸 사진의 응답은 버리
   await waitFor(() =>
     expect(api.classifyBreed).toHaveBeenCalledWith("22222222-2222-4222-8222-222222222222", "cat"),
   );
+});
+
+// ---- 5단계: 공공 검색 품종 우선순위 ----
+
+test("품종을 고르면 검색에 [고른 품종, 나머지 AI 후보(순위순)]를 보낸다", async () => {
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  fireEvent.click(await screen.findByRole("button", { name: /시바/ })); // 후보 3번을 고른다
+
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1));
+  expect(api.searchPublicAnimals).toHaveBeenCalledWith(EMBEDDING, "", 0.1, "개", [
+    "DOG_SHIBA",
+    "DOG_MIXED",
+    "DOG_JINDO",
+  ]);
+});
+
+test("후보에 없는 품종을 직접 고르면 그 품종이 맨 앞이고 AI 후보가 뒤따른다", async () => {
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  await screen.findByRole("button", { name: /믹스견/ });
+  const manual = screen.getByLabelText("다른 품종을 직접 고르기");
+  await waitFor(() => expect(manual).not.toBeDisabled());
+  fireEvent.change(manual, { target: { value: "DOG_MALTESE" } });
+
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1));
+  expect(api.searchPublicAnimals.mock.calls[0][4]).toEqual([
+    "DOG_MALTESE",
+    "DOG_MIXED",
+    "DOG_JINDO",
+    "DOG_SHIBA",
+  ]);
+});
+
+test("품종을 고르지 않으면 빈 목록을 넘긴다(축종 전체를 사진 유사도순으로)", async () => {
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  await screen.findByRole("button", { name: /믹스견/ });
+
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1));
+  expect(api.searchPublicAnimals.mock.calls[0][4]).toEqual([]);
+});
+
+test("기타 축종은 품종 우선순위 없이 검색한다", async () => {
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("기타"));
+
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1));
+  expect(api.searchPublicAnimals).toHaveBeenCalledWith(EMBEDDING, "", 0.1, "기타", []);
+});
+
+test("고른 품종은 검색 조건 줄에 보이고, 품종이 바뀌면 이전 검색 결과가 지워진다", async () => {
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  expect(await screen.findByText(/검색 조건 — 축종: 개 · 시\/도: 전체/)).toBeInTheDocument(); // 고르기 전
+
+  fireEvent.click(await screen.findByRole("button", { name: /믹스견/ }));
+  expect(screen.getByText(/검색 조건 — 축종: 개 · 품종: 믹스견 · 시\/도: 전체/)).toBeInTheDocument();
+
+  fireEvent.click(searchButton());
+  expect(await screen.findByText("검색 결과가 없습니다.")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /진도견/ })); // 다른 후보를 고름 → 순서가 달라지므로 이전 결과를 지움
+  await waitFor(() => expect(screen.queryByText("검색 결과가 없습니다.")).not.toBeInTheDocument());
+  expect(screen.getByText(/품종: 진도견/)).toBeInTheDocument();
+});
+
+// ---- 5단계 독립 검토(2026-11-07) 지적을 고정하는 시험 ----
+
+test("품종 후보를 찾는 동안에는 검색이 막히고, 후보가 오면 열린다", async () => {
+  const slowCandidates = deferred();
+  api.classifyBreed.mockReturnValue(slowCandidates.promise);
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+
+  expect(await screen.findByText("품종 후보를 찾는 중입니다…")).toBeInTheDocument();
+  expect(searchButton()).toBeDisabled();
+
+  await act(async () => {
+    slowCandidates.resolve(dogCandidates);
+  });
+  await screen.findByRole("button", { name: /믹스견/ });
+  expect(searchButton()).not.toBeDisabled();
+  expect(screen.queryByText("품종 후보를 찾는 중입니다…")).not.toBeInTheDocument();
+});
+
+test("품종 추천이 실패하면 검색은 열리고, 고른 품종만 우선순위로 간다", async () => {
+  api.classifyBreed.mockRejectedValue(new Error("boom"));
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  await screen.findByText(/품종 추천을 불러오지 못했어요/);
+  const manual = screen.getByLabelText("다른 품종을 직접 고르기");
+  await waitFor(() => expect(manual).not.toBeDisabled());
+  fireEvent.change(manual, { target: { value: "DOG_MALTESE" } });
+
+  expect(searchButton()).not.toBeDisabled();
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1));
+  expect(api.searchPublicAnimals.mock.calls[0][4]).toEqual(["DOG_MALTESE"]);
+});
+
+test("검색 결과가 있을 때 품종을 바꾸면 그 결과가 지워진다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: [{ desertionno: "1001", kindnm: "[개] 믹스견", popfile1: "", similarity: 0.9, sexcd: "M", age: "2020(년생)", weight: "3(Kg)" }],
+  });
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  fireEvent.click(await screen.findByRole("button", { name: /믹스견/ }));
+
+  fireEvent.click(searchButton());
+  expect(await screen.findByText(/검색 결과 \(1개\)/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /진도견/ }));
+  await waitFor(() => expect(screen.queryByText(/검색 결과 \(1개\)/)).not.toBeInTheDocument());
 });

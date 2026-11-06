@@ -117,6 +117,7 @@ export const searchPublicAnimals = async (
   sido,
   _clientThreshold,
   animalType,
+  breedCodes,
 ) => {
   // const formData = new FormData(); // FormData를 사용하지 않음
   // formData.append('image', imageFile); // 이미지 파일 대신 임베딩 직접 전송
@@ -132,6 +133,11 @@ export const searchPublicAnimals = async (
   // animalType 값이 정의되어 있고 null이 아닐 때만 payload에 추가 (빈 문자열 ''도 유효한 값으로 전송)
   if (animalType !== undefined && animalType !== null) {
     payload.animal_type = animalType;
+  }
+  // 품종 우선순위: [사용자가 고른 품종, AI 후보…] 순서의 품종 코드. 비어 있으면 보내지 않는다(축종 전체를 이미지 유사도순으로).
+  // 서버가 코드를 품종 묶음으로 바꿔 묶음 순서대로 결과를 다시 정렬한다. 점수·묶음 이름은 주고받지 않는다.
+  if (Array.isArray(breedCodes) && breedCodes.length > 0) {
+    payload.breed_codes = breedCodes;
   }
 
   try {
