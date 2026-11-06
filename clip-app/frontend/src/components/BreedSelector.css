@@ -1,0 +1,129 @@
+.breed-selector {
+  display: grid;
+  gap: 16px;
+  color: inherit;
+}
+
+.breed-selector-field {
+  display: grid;
+  gap: 6px;
+}
+
+.breed-selector .breed-selector-label {
+  font-weight: 600;
+  color: inherit;
+}
+
+/* 검색 옵션 라벨 색(DarkMode.css)보다 우선하도록 같은 범위로 지정한다. */
+.search-options-section .breed-selector label.breed-selector-label {
+  color: #000;
+}
+
+.dark-mode .search-options-section .breed-selector label.breed-selector-label {
+  color: #fff;
+}
+
+.breed-selector-hint {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.breed-selector-box {
+  border: 1px solid #d5dbe3;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #eef2f6;
+  color: #1f2933;
+}
+
+.breed-selector-box.is-muted {
+  opacity: 0.7;
+}
+
+.breed-selector-box.is-warn {
+  background: #fff6e0;
+  border-color: #e6b450;
+}
+
+.dark-mode .breed-selector-box {
+  background: #262d35;
+  border-color: #3a444f;
+  color: #e6eaee;
+}
+
+.dark-mode .breed-selector-box.is-warn {
+  background: #3a3017;
+  border-color: #a47a22;
+}
+
+.breed-selector-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #1976d2;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.dark-mode .breed-selector-link {
+  color: #64a8ee;
+}
+
+.breed-selector-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.breed-selector-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: #e8f1fb;
+  color: #1976d2;
+}
+
+.MuiChip-colorPrimary .breed-selector-tag {
+  background: rgba(255, 255, 255, 0.25);
+  color: inherit;
+}
+
+.breed-selector-num {
+  margin-right: 6px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.breed-selector-skeletons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.breed-selector-skeleton {
+  display: inline-block;
+  height: 32px;
+  width: 92px;
+  border-radius: 16px;
+  background: #e3e8ee;
+  animation: breed-selector-pulse 1s ease-in-out infinite;
+}
+
+.dark-mode .breed-selector-skeleton {
+  background: #2f3841;
+}
+
+@keyframes breed-selector-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .breed-selector-skeleton {
+    animation: none;
+  }
+}

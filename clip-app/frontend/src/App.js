@@ -14,8 +14,20 @@ import Pagination from "./components/Pagination"; // Pagination 컴포넌트 imp
 import Header from "./components/Header"; // Header 컴포넌트 import 추가
 import MenuBar from "./components/MenuBar"; // MenuBar 컴포넌트 import 추가
 import AnimalRegistrationCard from "./components/AnimalRegistrationCard"; // 동물 등록 카드 컴포넌트 추가
+import BreedSelector from "./components/BreedSelector"; // 축종 확인·품종 고르기
 import { getModels, searchPublicAnimals, uploadUserImage } from "./api"; // uploadUserImage 추가
+import { findAnimalTypeOption } from "./animalTypes";
+import useBreedSelection from "./useBreedSelection";
 import rawSidoDataFromFile from "./data/sidoCodes.json"; // 시/도 데이터 임포트
+
+// 업로드 응답을 화면이 쓰는 모양으로 바꾼다. sourceFile은 어느 파일의 결과인지 구분하는 데 쓴다.
+const buildUploadedImageInfo = (response, sourceFile) => ({
+  userImageId: response.user_image_id,
+  embedding: response.embedding,
+  isDuplicate: response.is_duplicate || false,
+  aiPredictedAnimalType: response.ai_predicted_animal_type || null,
+  sourceFile,
+});
 
 // RPC가 선택한 매칭 이미지(popfile1 또는 popfile2)를 목록 대표 이미지로 사용합니다.
 const buildPublicImageUrl = (item) => {
@@ -121,6 +133,66 @@ const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
   );
 };
 
+// 메인 페이지의 스크롤 위치 복원을 맡는 틀.
+// 컴포넌트가 App 함수 밖에 있어야 App 상태가 바뀔 때마다 화면 조각이 새로 만들어지지 않는다.
+// (예전에는 MainPage를 App 안에서 만들어서, 상태가 바뀔 때마다 등록 카드에 입력한 값이 사라질 수 있었다.)
+const MainPageFrame = ({ children }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const scrollRestoredRef = useRef(false);
+
+  useEffect(() => {
+    console.log(
+      "[MainPage] useEffect for scroll restoration triggered. location.state:",
+      location.state,
+    );
+
+    // 이미 스크롤을 복원했거나 스크롤 위치가 없으면 처리하지 않음
+    if (scrollRestoredRef.current || !location.state?.scrollPosition) {
+      scrollRestoredRef.current = false; // 다음 네비게이션을 위해 리셋
+      return;
+    }
+
+    // 스크롤 위치 복원
+    const scrollPosition = location.state.scrollPosition;
+    console.log("[MainPage] Restoring scroll to:", scrollPosition);
+    window.scrollTo(0, scrollPosition);
+
+    // 복원 완료 후 상태 업데이트
+    scrollRestoredRef.current = true;
+
+    // scrollPosition 상태 정보를 제거하기 위해 현재 URL로 히스토리 상태 교체
+    console.log("[MainPage] Clearing scrollPosition from location.state.");
+    navigate(location.pathname + location.search, {
+      replace: true, // 히스토리 스택의 현재 항목을 교체
+      state: {}, // 빈 상태로 교체
+    });
+  }, [location, navigate]);
+
+  // 상세 페이지에서 돌아올 때 스크롤 위치 복원 로직
+  useEffect(() => {
+    if (location.state && location.state.scrollPosition) {
+      // 상태에서 scrollPosition을 읽어 window.scrollTo 호출
+      window.scrollTo(0, location.state.scrollPosition);
+    } else if (
+      scrollRestoredRef.current &&
+      (!location.state || !location.state.preventScrollReset)
+    ) {
+      // 상세 페이지에서 돌아온 경우가 아니고, preventScrollReset 상태가 없을 때만 최상단으로 스크롤
+      window.scrollTo(0, 0); // 즉시
+    }
+  }, [location]); // location 객체 전체를 의존성 배열에 추가
+
+  return children;
+};
+
+// 분석이 끝나기 전에 저장을 누르면 보이는 안내. 분석이 끝나면 지운다.
+const ANALYZING_SAVE_MESSAGE =
+  "사진을 분석하는 중입니다. 잠시 후 다시 저장해 주세요.";
+// 이미 등록된 사진을 고르면 보이는 안내(같은 사진은 서버가 기존 행을 돌려준다).
+const DUPLICATE_IMAGE_MESSAGE =
+  "이미지가 이미 등록되어 있습니다. 기존 이미지 정보를 사용합니다.";
+
 function App() {
   const [primaryFile, setPrimaryFile] = useState(null);
   const [secondaryFile, setSecondaryFile] = useState(null);
@@ -133,6 +205,10 @@ function App() {
   const [error, setError] = useState(null);
   const [uploadedImageInfo, setUploadedImageInfo] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
+  // 사진을 고르면 바로 올려서 벡터와 AI 축종을 받아 온다(축종을 확인하려면 먼저 필요하다).
+  const [isAnalyzingImage, setIsAnalyzingImage] = useState(false);
+  const [analysisError, setAnalysisError] = useState(null);
+  const analysisRequestRef = useRef(0);
 
   // 새로운 상태 변수 추가
   const [isPublicSearchLoading, setIsPublicSearchLoading] = useState(false);
@@ -142,8 +218,10 @@ function App() {
   const [searchMode, setSearchMode] = useState("public");
   const [selectedSido, setSelectedSido] = useState("");
   const [sidoList, setSidoList] = useState([]);
-  const [animalTypes, setAnimalTypes] = useState([]); // 축종 목록
-  const [selectedAnimalType, setSelectedAnimalType] = useState(""); // 선택된 축종, '전체'는 ''
+  // 사용자가 확인한 축종·품종 (사진이 바뀌면 지워진다)
+  const breedSelection = useBreedSelection(
+    uploadedImageInfo ? uploadedImageInfo.userImageId : null,
+  );
   const [isDarkMode, setIsDarkMode] = useState(
     window.matchMedia &&
       window.matchMedia("(prefers-color-scheme: dark)").matches,
@@ -159,6 +237,18 @@ function App() {
   // 성공/에러 메시지 상태 추가 (동물 등록용)
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  // 확인한 축종이나 사진이 바뀌면 이전 검색 결과는 지금 조건과 맞지 않으므로 지운다.
+  // (검색 버튼 아래 "검색 조건" 줄은 지금 조건을 보여 주는데 결과가 이전 것이면 어긋나 보인다.)
+  const confirmedImageId = uploadedImageInfo
+    ? uploadedImageInfo.userImageId
+    : null;
+  useEffect(() => {
+    setSearchResults(null);
+    setPublicSearchError(null);
+    setProcessingTime(null);
+    setCurrentPage(1);
+  }, [breedSelection.animalType, confirmedImageId]);
 
   const itemsPerPage = 20;
 
@@ -237,6 +327,54 @@ function App() {
     return () => URL.revokeObjectURL(objectUrl);
   }, [secondaryFile]);
 
+  // 진행 중인 사진 분석 결과를 버리고 분석 상태를 지운다.
+  const cancelImageAnalysis = () => {
+    analysisRequestRef.current += 1;
+    setIsAnalyzingImage(false);
+    setAnalysisError(null);
+  };
+
+  // 첫 번째 사진을 서버에 올려 벡터(검색용)와 AI 축종(축종 확인용)을 받아 온다.
+  // 같은 사진은 서버가 기존 행을 돌려준다(SHA-256). 응답이 늦게 와도 지금 사진의 것이 아니면 버린다.
+  const analyzePrimaryImage = async (file) => {
+    const requestId = ++analysisRequestRef.current;
+    setIsAnalyzingImage(true);
+    setAnalysisError(null);
+    try {
+      const response = await uploadUserImage(file);
+      if (requestId !== analysisRequestRef.current) return;
+      if (
+        !response ||
+        !response.user_image_id ||
+        !Array.isArray(response.embedding)
+      ) {
+        throw new Error("invalid upload response");
+      }
+      setUploadedImageInfo(buildUploadedImageInfo(response, file));
+      // 이미 등록된 사진이면 알린다. 저장하면 그 기존 정보에 이어서 쓰이기 때문이다.
+      if (response.is_duplicate) {
+        setSuccessMessage(DUPLICATE_IMAGE_MESSAGE);
+      }
+    } catch (err) {
+      console.error("사진 분석(업로드) 실패:", err);
+      if (requestId !== analysisRequestRef.current) return;
+      const serverMessage = err?.response?.data?.error;
+      setAnalysisError(
+        err?.response?.status === 400 && serverMessage
+          ? serverMessage
+          : "사진을 분석하지 못했어요.",
+      );
+    } finally {
+      if (requestId === analysisRequestRef.current) {
+        setIsAnalyzingImage(false);
+        // 분석이 끝났으니 "분석하는 중" 저장 안내는 더 이상 맞지 않는다.
+        setErrorMessage((previous) =>
+          previous === ANALYZING_SAVE_MESSAGE ? "" : previous,
+        );
+      }
+    }
+  };
+
   const handlePrimarySelected = (file, validationError = null) => {
     if (file) {
       setPrimaryFile(file);
@@ -244,6 +382,10 @@ function App() {
       setSecondaryError(null);
       setUploadedImageInfo(null);
       setError(null);
+      // 이전 사진에 대한 저장 결과·안내는 새 사진과 관계없다.
+      setSuccessMessage("");
+      setErrorMessage("");
+      analyzePrimaryImage(file);
       return;
     }
 
@@ -274,9 +416,12 @@ function App() {
   };
 
   const handlePrimaryDelete = () => {
+    cancelImageAnalysis();
     setPrimaryFile(null);
     setPrimaryError(null);
     setUploadedImageInfo(null);
+    setSuccessMessage("");
+    setErrorMessage("");
   };
 
   const handleSecondaryDelete = () => {
@@ -331,37 +476,6 @@ function App() {
     setSidoList([{ value: "", label: "전체" }, ...processedSidoList]);
   }, []);
 
-  // 동물 축종 목록 로드
-  useEffect(() => {
-    const fetchAnimalTypes = async () => {
-      try {
-        const backendUrl = process.env.REACT_APP_BACKEND_URL;
-        if (!backendUrl) {
-          console.error("백엔드 URL이 설정되지 않았습니다.");
-          return;
-        }
-        // '/api/animal_types'는 백엔드에서 ['개', '고양이', '기타'] 같은 배열을 반환한다고 가정
-        const response = await fetch(`${backendUrl}/api/animal_types`);
-        if (!response.ok) {
-          throw new Error("축종 목록을 불러오는 데 실패했습니다.");
-        }
-        const data = await response.json();
-        // 프론트엔드에서 사용하기 좋은 객체 배열 형태로 가공
-        const processedAnimalTypes = data.map((type) => ({
-          value: type,
-          label: type,
-        }));
-        // '전체' 옵션을 맨 앞에 추가
-        setAnimalTypes([{ value: "", label: "전체" }, ...processedAnimalTypes]);
-      } catch (err) {
-        console.error("축종 목록을 가져오는 중 오류 발생:", err);
-        // 사용자에게 보여줄 에러 메시지 상태를 설정할 수 있습니다.
-        // setPublicSearchError('축종 목록을 불러올 수 없습니다.');
-      }
-    };
-    fetchAnimalTypes();
-  }, []);
-
   // 다크 모드 감지
   useEffect(() => {
     const darkModeMediaQuery = window.matchMedia(
@@ -397,6 +511,13 @@ function App() {
       return;
     }
 
+    // 축종을 확인하기 전에는 검색하지 않는다(버튼도 막혀 있다).
+    const animalTypeOption = findAnimalTypeOption(breedSelection.animalType);
+    if (!animalTypeOption) {
+      setPublicSearchError("축종을 먼저 확인해 주세요.");
+      return;
+    }
+
     setIsPublicSearchLoading(true); // 공공 API 검색 로딩 시작
     setError(null); // 기존 에러 초기화
     setPublicSearchError(null); // 공공 API 검색 에러 초기화
@@ -407,16 +528,17 @@ function App() {
     try {
       console.log("공공 DB 검색 호출:", {
         sido: selectedSido,
-        animal_type: selectedAnimalType,
+        animal_type: animalTypeOption.upkindnm,
         threshold: matchThreshold,
         // 임베딩 데이터는 너무 길 수 있으므로 직접 로깅하지 않음
       });
       // uploadedImageInfo 객체 전체가 아닌 .embedding 필드만 전달
+      // 공공 검색의 축종 필터는 upkindnm('개'·'고양이'·'기타')으로 거른다.
       const rawResults = await searchPublicAnimals(
         uploadedImageInfo.embedding,
         selectedSido,
         matchThreshold,
-        selectedAnimalType,
+        animalTypeOption.upkindnm,
       );
       console.log("Raw public API search results from backend:", rawResults); // 백엔드 원본 결과 로깅 추가
 
@@ -470,6 +592,13 @@ function App() {
       newImageFile,
     );
 
+    // 사진을 고르면서 시작한 분석이 끝나기 전에 저장하면 확인한 축종·품종이 사라질 수 있어 기다리게 한다.
+    if (isAnalyzingImage) {
+      setSuccessMessage("");
+      setErrorMessage(ANALYZING_SAVE_MESSAGE);
+      return;
+    }
+
     setIsUploading(true);
     setSuccessMessage("");
     setErrorMessage("");
@@ -481,7 +610,13 @@ function App() {
       // 1. 이미지 처리: 새 이미지가 있거나, 기존 이미지가 없는 경우에만 업로드 시도
       // AnimalRegistrationCard에서 onImageSelected를 통해 selectedImage가 이미 업데이트 되었어야 함.
       // newImageFile은 selectedImage와 동일한 파일을 참조할 것으로 예상.
-      if (newImageFile) {
+      // 사진을 고를 때 이미 올렸다면(같은 파일) 다시 올리지 않고 그 결과를 쓴다.
+      const alreadyUploaded =
+        newImageFile &&
+        currentImageInfo &&
+        currentImageInfo.userImageId &&
+        currentImageInfo.sourceFile === newImageFile;
+      if (newImageFile && !alreadyUploaded) {
         // AnimalRegistrationCard에서 새 이미지를 전달한 경우
         console.log(
           "[App.js] 새 이미지 파일이 제공되어 업로드를 시도합니다.",
@@ -489,18 +624,15 @@ function App() {
         );
         const uploadResponse = await uploadUserImage(newImageFile); // api.js의 uploadUserImage 사용
         if (uploadResponse && uploadResponse.user_image_id) {
-          currentImageInfo = {
-            userImageId: uploadResponse.user_image_id,
-            embedding: uploadResponse.embedding,
-            isDuplicate: uploadResponse.is_duplicate || false, // 백엔드 응답에 따라
-          };
+          currentImageInfo = buildUploadedImageInfo(
+            uploadResponse,
+            newImageFile,
+          );
           setUploadedImageInfo(currentImageInfo); // 새로 업로드된 이미지 정보로 상태 업데이트
           console.log("[App.js] 새 이미지 업로드/확인 성공:", currentImageInfo);
           // 중복 이미지인 경우 메시지를 successMessage에 설정할 수 있음
           if (currentImageInfo.isDuplicate) {
-            setSuccessMessage(
-              "이미지가 이미 등록되어 있습니다. 기존 이미지 정보를 사용합니다.",
-            );
+            setSuccessMessage(DUPLICATE_IMAGE_MESSAGE);
           }
         } else {
           throw new Error(
@@ -527,8 +659,19 @@ function App() {
         throw new Error("메타데이터를 저장하기 위한 이미지 ID가 없습니다.");
       }
 
+      // 검색 옵션에서 확인한 축종·품종을 함께 저장한다(확인하지 않았으면 빈 값/null).
+      const confirmedAnimalType = findAnimalTypeOption(
+        breedSelection.animalType,
+      );
+      const confirmedBreed = breedSelection.breed;
       const payload = {
         ...animalData, // AnimalRegistrationCard에서 받은 모든 동물 정보
+        upkindnm: confirmedAnimalType ? confirmedAnimalType.upkindnm : "",
+        upkindcd: confirmedAnimalType ? confirmedAnimalType.upkindcd : "",
+        kindnm: confirmedBreed ? confirmedBreed.name_ko : "",
+        user_confirmed_breed_code: confirmedBreed
+          ? confirmedBreed.breed_code
+          : null,
         user_image_id: currentImageInfo.userImageId, // 이미지 ID 추가
       };
 
@@ -586,6 +729,7 @@ function App() {
 
   // 검색 초기화
   const handleReset = () => {
+    cancelImageAnalysis();
     setPrimaryFile(null);
     setSecondaryFile(null);
     setPrimaryPreviewUrl(null);
@@ -600,7 +744,7 @@ function App() {
     setMatchThreshold(0.1);
     setMatchThresholdInput("0.1");
     setSelectedSido("");
-    setSelectedAnimalType(""); // 축종 필터 초기화 추가
+    // 확인한 축종·품종은 uploadedImageInfo가 비면서 useBreedSelection이 함께 지운다.
     setCurrentPage(1);
   };
 
@@ -650,59 +794,9 @@ function App() {
     setIsRegistrationCardExpanded(!isRegistrationCardExpanded);
   };
 
-  // 메인 페이지 UI를 렌더링하는 함수/컴포넌트
-  const MainPage = () => {
-    const location = useLocation();
-    const navigate = useNavigate();
-    const scrollRestoredRef = useRef(false);
-
-    useEffect(() => {
-      console.log(
-        "[MainPage] useEffect for scroll restoration triggered. location.state:",
-        location.state,
-      );
-
-      // 이미 스크롤을 복원했거나 스크롤 위치가 없으면 처리하지 않음
-      if (scrollRestoredRef.current || !location.state?.scrollPosition) {
-        scrollRestoredRef.current = false; // 다음 네비게이션을 위해 리셋
-        return;
-      }
-
-      // 스크롤 위치 복원
-      const scrollPosition = location.state.scrollPosition;
-      console.log("[MainPage] Restoring scroll to:", scrollPosition);
-      window.scrollTo(0, scrollPosition);
-
-      // 복원 완료 후 상태 업데이트
-      scrollRestoredRef.current = true;
-
-      // scrollPosition 상태 정보를 제거하기 위해 현재 URL로 히스토리 상태 교체
-      console.log("[MainPage] Clearing scrollPosition from location.state.");
-      navigate(location.pathname + location.search, {
-        replace: true, // 히스토리 스택의 현재 항목을 교체
-        state: {}, // 빈 상태로 교체
-      });
-    }, [location, navigate]);
-
-    // 상세 페이지에서 돌아올 때 스크롤 위치 복원 로직
-    useEffect(() => {
-      if (location.state && location.state.scrollPosition) {
-        // 상태에서 scrollPosition을 읽어 window.scrollTo 호출
-        // console.log(`[MainPage useEffect] Restoring scroll to: ${location.state.scrollPosition}`);
-        window.scrollTo(0, location.state.scrollPosition);
-        // 스크롤 복원 후에는 상태를 정리하여, 새로고침 등으로 다시 복원되는 것을 방지 (선택적)
-        // navigate(location.pathname, { replace: true, state: {} });
-      } else if (
-        scrollRestoredRef.current &&
-        (!location.state || !location.state.preventScrollReset)
-      ) {
-        // 상세 페이지에서 돌아온 경우가 아니고, preventScrollReset 상태가 없을 때만 최상단으로 스크롤
-        // console.log("[MainPage useEffect] Scrolling to top as no scrollPosition state found or preventScrollReset is not set.");
-        // scrollRestoredRef.current.scrollIntoView({ behavior: 'smooth' }); // 부드럽게
-        window.scrollTo(0, 0); // 즉시
-      }
-    }, [location]); // location 객체 전체를 의존성 배열에 추가
-
+  // 메인 페이지 UI를 만드는 함수. 컴포넌트가 아니라 화면 값(JSX)을 돌려주므로 훅을 쓰지 않는다.
+  // 스크롤 위치 복원 훅은 App 밖의 MainPageFrame에 있다.
+  const renderMainPage = () => {
     // 현재 페이지에 맞는 검색 결과만 필터링 (searchResults가 배열인지 확인)
     const currentItems = Array.isArray(searchResults)
       ? searchResults.slice(
@@ -713,6 +807,40 @@ function App() {
     const totalPages = Array.isArray(searchResults)
       ? Math.ceil(searchResults.length / itemsPerPage)
       : 0;
+
+    // 사용자가 확인한 축종·품종 (등록 카드 표시와 검색 안내에 쓴다)
+    const confirmedAnimalType = findAnimalTypeOption(breedSelection.animalType);
+    const animalTypeBreedSummary = confirmedAnimalType
+      ? [
+          confirmedAnimalType.label,
+          breedSelection.breed ? breedSelection.breed.name_ko : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+
+    // 사진 분석 상태: 축종 확인 칩을 눌러도 되는지 정한다.
+    const imageState = uploadedImageInfo
+      ? "ready"
+      : isAnalyzingImage
+        ? "analyzing"
+        : analysisError
+          ? "failed"
+          : "none";
+
+    // 검색 버튼 아래 안내 문구
+    const selectedSidoLabel =
+      sidoList.find((sido) => sido.value === selectedSido)?.label || "전체";
+    let searchGuideText;
+    if (!uploadedImageInfo) {
+      searchGuideText = isAnalyzingImage
+        ? "사진을 분석하는 중입니다…"
+        : "먼저 위 등록 카드에서 사진을 올려 주세요.";
+    } else if (!confirmedAnimalType) {
+      searchGuideText = "축종을 먼저 확인해 주세요.";
+    } else {
+      searchGuideText = `검색 조건 — 축종: ${confirmedAnimalType.label} · 시/도: ${selectedSidoLabel}`;
+    }
 
     return (
       <div className="App-container">
@@ -752,6 +880,7 @@ function App() {
               setSuccessMessage={setSuccessMessage}
               errorMessage={errorMessage}
               setErrorMessage={setErrorMessage}
+              animalTypeBreedSummary={animalTypeBreedSummary}
             />
           </section>
 
@@ -859,55 +988,29 @@ function App() {
 
               <div className="search-controls-group search-option-row grid w-full gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <div className="param-input flex flex-col gap-2">
-                  <label htmlFor="animal_type">축종 선택:</label>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <select
-                      id="animal_type"
-                      name="animal_type"
-                      value={selectedAnimalType}
-                      onChange={(e) => setSelectedAnimalType(e.target.value)}
-                      disabled={isPublicSearchLoading}
-                      style={
-                        isDarkMode
-                          ? {
-                              backgroundColor: "#2c2c2c",
-                              color: "#e0e0e0",
-                              border: "1px solid #444",
-                              borderRadius: "4px",
-                              padding: "8px 12px",
-                            }
-                          : {}
-                      }
-                      className="animal-type-select search-option-field rounded border px-3 py-2"
-                    >
-                      {animalTypes.map((type) => (
-                        <option
-                          key={type.value}
-                          value={type.value}
-                          style={
-                            isDarkMode
-                              ? {
-                                  backgroundColor: "#2c2c2c",
-                                  color: "#e0e0e0",
-                                }
-                              : {}
-                          }
-                        >
-                          {type.label}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      id="breed"
-                      name="breed"
-                      defaultValue=""
-                      disabled
-                      aria-label="품종"
-                      className="search-option-field rounded border px-3 py-2 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="">전체</option>
-                    </select>
-                  </div>
+                  <BreedSelector
+                    imageState={imageState}
+                    analysisError={analysisError}
+                    onRetryAnalysis={() => analyzePrimaryImage(primaryFile)}
+                    aiAnimalType={
+                      uploadedImageInfo
+                        ? uploadedImageInfo.aiPredictedAnimalType
+                        : null
+                    }
+                    animalType={breedSelection.animalType}
+                    onSelectAnimalType={breedSelection.selectAnimalType}
+                    candidates={breedSelection.candidates}
+                    candidateStatus={breedSelection.candidateStatus}
+                    onRetryCandidates={breedSelection.retryCandidates}
+                    breed={breedSelection.breed}
+                    onToggleCandidate={breedSelection.toggleCandidate}
+                    breedList={breedSelection.breedList}
+                    breedListStatus={breedSelection.breedListStatus}
+                    onSelectManualBreed={breedSelection.selectManualBreed}
+                    onRetryBreedList={breedSelection.retryBreedList}
+                    disabled={isPublicSearchLoading}
+                    isDarkMode={isDarkMode}
+                  />
                 </div>
                 <div className="param-input flex flex-col gap-2">
                   <label htmlFor="sex">성별:</label>
@@ -959,14 +1062,22 @@ function App() {
                   />
                 </div>
               </div>
-              <div className="flex w-full justify-center pt-1">
+              <div className="flex w-full flex-col items-center gap-2 pt-1">
                 <button
                   className="btn-primary search-button w-full max-w-md rounded px-4 py-2"
                   onClick={handlePublicSearch}
-                  disabled={isPublicSearchLoading || !uploadedImageInfo}
+                  disabled={
+                    isPublicSearchLoading ||
+                    !uploadedImageInfo ||
+                    !confirmedAnimalType
+                  }
+                  aria-describedby="search-guide-text"
                 >
                   공공 DB에서 유기동물 찾기
                 </button>
+                <p id="search-guide-text" className="search-guide-text">
+                  {searchGuideText}
+                </p>
               </div>
             </div>
 
@@ -1021,14 +1132,7 @@ function App() {
       <Routes>
         <Route
           path="/"
-          element={
-            <MainPage
-              successMessage={successMessage}
-              setSuccessMessage={setSuccessMessage}
-              errorMessage={errorMessage}
-              setErrorMessage={setErrorMessage}
-            />
-          }
+          element={<MainPageFrame>{renderMainPage()}</MainPageFrame>}
         />
         <Route
           path="/public-animal/:desertionNo"
