@@ -125,6 +125,29 @@ def breed_code_animal_types():
     classes = pc.breed_classes(pc.load_json(pc.BREED_CATALOG_PATH))
     return {code: info['animal_type'] for code, info in classes.items()}
 
+
+@functools.lru_cache(maxsize=1)
+def breed_choices_by_animal_type():
+    """직접 고르는 품종 목록: 축종(dog/cat) → [{breed_code, name_ko, breed_group_code}] (이름 가나다순).
+
+    AI 추천 대상이 아닌 항목(uncertain 등)도 직접 선택에는 쓴다(기획 §11.2).
+    """
+    catalog = pc.load_json(pc.BREED_CATALOG_PATH)
+    choices = {animal_type: {} for animal_type in pc.BREED_ANIMAL_TYPES}
+    for entry in catalog['entries']:
+        by_code = choices.get(entry['animal_type'])
+        if by_code is None:
+            continue
+        by_code.setdefault(entry['normalized_breed_code'], {
+            'breed_code': entry['normalized_breed_code'],
+            'name_ko': entry['normalized_name_ko'],
+            'breed_group_code': entry['normalized_breed_group_code'],
+        })
+    return {
+        animal_type: sorted(by_code.values(), key=lambda item: (item['name_ko'], item['breed_code']))
+        for animal_type, by_code in choices.items()
+    }
+
 def allowed_file(filename):
     """
     허용된 파일 확장자인지 확인
@@ -733,13 +756,22 @@ def save_animal_metadata():
         return jsonify({'error': 'JSON 형식의 요청이 필요합니다.'}), 400
 
     data = request.get_json()
+    if not isinstance(data, dict):
+        logger.warning("Request body is not a JSON object")
+        return jsonify({'error': 'JSON 형식의 요청이 필요합니다.'}), 400
     logger.info(f"Received data: {data}")
 
     if 'user_image_id' not in data or not data['user_image_id']:
         logger.warning(f"Missing user_image_id in request data")
         return jsonify({'error': 'user_image_id가 누락되었습니다.'}), 400
 
-    user_image_id = data.get('user_image_id')
+    # 모양이 틀린 id를 DB에 보내면 DB가 거절해 500이 된다. 먼저 uuid인지 보고, 표준 형식(소문자 8-4-4-4-12)으로 바꿔 쓴다.
+    # (uuid.UUID는 줄바꿈·앞 공백·'+'·'urn:uuid:'·중괄호가 붙은 문자열도 받아 주므로 검증한 원본을 그대로 쓰지 않는다.)
+    try:
+        user_image_id = str(uuid.UUID(str(data.get('user_image_id'))))
+    except ValueError:
+        logger.warning("Invalid user_image_id format in request data")
+        return jsonify({'error': '올바르지 않은 user_image_id입니다.'}), 400
 
     # 사용자 확정 축종은 화면이 보내는 upkindcd에서 서버가 바꿔 넣는다(빈 값·모르는 코드는 NULL).
     upkindcd = data.get('upkindcd')
@@ -821,6 +853,86 @@ def save_animal_metadata():
         logger.error(f"Error in /api/save_animal_metadata for user_image_id {user_image_id}: {e}")
         logger.error(traceback.format_exc())
         return jsonify({'error': f'메타데이터 저장 중 서버 오류 발생: {str(e)}'}), 500
+
+@app.route('/api/breeds', methods=['GET'])
+def get_breeds():
+    """직접 고르는 품종 목록을 돌려준다. 카탈로그 파일만 읽는다(DB·모델 없음). 'other'는 품종이 없어 빈 목록이다."""
+    animal_type = request.args.get('animal_type')
+    if animal_type not in pc.ANIMAL_TYPES:
+        return jsonify({'error': 'animal_type은 dog, cat, other 중 하나여야 합니다.'}), 400
+    try:
+        choices = breed_choices_by_animal_type()
+    except Exception:
+        logger.exception("품종 카탈로그를 읽지 못했습니다.")
+        return jsonify({'error': '품종 카탈로그를 읽지 못했습니다.'}), 500
+    return jsonify({'animal_type': animal_type, 'breeds': choices.get(animal_type, [])}), 200
+
+
+@app.route('/api/classify_breed', methods=['POST'])
+def classify_breed():
+    """저장된 SigLIP 2 벡터로 사용자가 확인한 축종의 품종 후보 3개를 계산해 돌려준다.
+
+    계산만 한다. DB에 쓰지 않는다(소유권 확인이 생기기 전이라 ai_* 품종 칸은 채우지 않는다, 기획 §16 4단계).
+    점수는 돌려주지 않는다(기획 §12.2). 실패하면 4xx/5xx를 돌려주고, 화면은 이미지 유사도 검색을 그대로 쓴다.
+    """
+    data = request.get_json(silent=True) if request.is_json else None
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON 형식의 요청이 필요합니다.'}), 400
+
+    user_image_id = data.get('user_image_id')
+    animal_type = data.get('animal_type')
+    if not isinstance(user_image_id, str) or not user_image_id:
+        return jsonify({'error': 'user_image_id가 누락되었습니다.'}), 400
+    try:
+        # uuid.UUID는 줄바꿈·앞 공백·'+'·'urn:uuid:'·중괄호가 붙은 문자열도 받아 준다.
+        # 검증한 값 그대로 DB 조회·로그·응답에 쓰지 않고, 표준 형식(소문자 8-4-4-4-12)으로 바꿔 쓴다.
+        user_image_id = str(uuid.UUID(user_image_id))
+    except ValueError:
+        return jsonify({'error': '올바르지 않은 user_image_id입니다.'}), 400
+    if animal_type not in pc.ANIMAL_TYPES:
+        return jsonify({'error': 'animal_type은 dog, cat, other 중 하나여야 합니다.'}), 400
+
+    if animal_type == 'other':
+        # 기타축종은 품종 분류를 하지 않는다(기획 §12.2). 벡터를 읽을 필요가 없어 DB도 부르지 않는다.
+        return jsonify({
+            'user_image_id': user_image_id,
+            'animal_type': 'other',
+            'status': 'not_applicable',
+            'breed_recommendations': [],
+        }), 200
+
+    try:
+        rows = clip_service.get_supabase_client().table(USER_IMAGE_TABLE) \
+            .select('image_embedding_siglip2') \
+            .eq('user_image_id', user_image_id) \
+            .limit(1) \
+            .execute()
+    except Exception:
+        logger.exception(f"classify_breed: 저장 벡터 조회 실패 user_image_id={user_image_id}")
+        return jsonify({'error': '저장된 이미지 정보를 읽지 못했습니다.'}), 500
+    if not rows.data:
+        return jsonify({'error': '해당 user_image_id의 이미지를 찾을 수 없습니다. 먼저 이미지를 올려 주세요.'}), 404
+
+    try:
+        embedding = parse_embedding_value(rows.data[0].get('image_embedding_siglip2'), 'image_embedding_siglip2')
+    except ValueError:
+        logger.exception(f"classify_breed: 저장 벡터 변환 실패 user_image_id={user_image_id}")
+        return jsonify({'error': '저장된 이미지 벡터를 읽지 못했습니다.'}), 500
+    if embedding is None:
+        return jsonify({'error': '이 이미지에는 품종 분류에 쓸 벡터가 없습니다. 이미지를 다시 올려 주세요.'}), 409
+
+    try:
+        result = get_breed_classifier().recommend_breeds(embedding, animal_type)
+    except Exception as error:
+        logger.error(f"classify_breed: 품종 분류 실패 user_image_id={user_image_id}: {type(error).__name__}: {error}")
+        return jsonify({'error': '품종 추천을 지금 사용할 수 없습니다.', 'status': 'unavailable'}), 503
+
+    logger.info(
+        f"classify_breed user_image_id={user_image_id} animal_type={animal_type} "
+        f"status={result.status} top={[item['breed_code'] for item in result.items]}"
+    )
+    return jsonify({'user_image_id': user_image_id, **result.public_dict()}), 200
+
 
 @app.route('/api/animal_types', methods=['GET'])
 def get_animal_types():

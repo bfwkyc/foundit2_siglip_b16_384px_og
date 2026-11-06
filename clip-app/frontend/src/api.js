@@ -1,5 +1,9 @@
 import axios from 'axios';
 
+// 응답이 없을 때 기다리는 최대 시간(밀리초). 터널이 끊기면 요청이 끝없이 멈추고, 그동안 화면이 분석·추천 중 상태에 묶인다.
+export const UPLOAD_TIMEOUT_MS = 120000; // 사진 올리기: 벡터 계산과 AI 축종까지 포함
+export const BREED_API_TIMEOUT_MS = 30000; // 품종 후보·품종 목록
+
 // API 클라이언트 인스턴스 (필요시 baseURL 설정)
 // const apiClient = axios.create({
 //   baseURL: 'http://localhost:5002', // 실제 백엔드 주소
@@ -188,6 +192,8 @@ export const uploadUserImage = async (imageFileOrFormData) => {
         'Content-Type': 'multipart/form-data',
         'ngrok-skip-browser-warning': 'true'
       },
+      // 사진을 고르면 바로 올리고 그 결과가 올 때까지 축종 선택과 저장이 막히므로, 응답이 없으면 실패로 끝낸다(다시 시도 가능).
+      timeout: UPLOAD_TIMEOUT_MS,
     });
     console.log("사용자 이미지 업로드 API 응답:", response.data);
     // 백엔드 응답 형식: {"embedding": [0.1, ...], "user_image_id": "uuid", "message": "success"}
@@ -207,7 +213,30 @@ export const uploadUserImage = async (imageFileOrFormData) => {
   }
 };
 
-// 모델 목록 가져오기
-// ... existing code ...
+// 직접 고르는 품종 목록 (축종: 'dog' | 'cat' | 'other')
+// 응답: { animal_type, breeds: [{ breed_code, name_ko, breed_group_code }] } (이름 가나다순)
+export const getBreeds = async (animalType) => {
+  const response = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/breeds`, {
+    params: { animal_type: animalType },
+    headers: { 'ngrok-skip-browser-warning': 'true' },
+    timeout: BREED_API_TIMEOUT_MS,
+  });
+  return response.data;
+};
 
-// ... existing code ... 
+// 저장된 이미지 벡터로 품종 후보 3개를 계산한다. 서버는 DB에 쓰지 않는다.
+// 응답: { user_image_id, animal_type, status, breed_recommendations: [{ rank, breed_code, breed_group_code, name_ko, status }] }
+export const classifyBreed = async (userImageId, animalType) => {
+  const response = await axios.post(
+    `${process.env.REACT_APP_BACKEND_URL}/api/classify_breed`,
+    { user_image_id: userImageId, animal_type: animalType },
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+      },
+      timeout: BREED_API_TIMEOUT_MS,
+    },
+  );
+  return response.data;
+};

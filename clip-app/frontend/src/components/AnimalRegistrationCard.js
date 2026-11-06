@@ -43,6 +43,7 @@ const AnimalRegistrationCard = ({
   setSuccessMessage, // App.js에서 전달받은 성공 메시지 설정 함수
   errorMessage, // App.js에서 전달받은 오류 메시지 상태
   setErrorMessage, // App.js에서 전달받은 오류 메시지 설정 함수
+  animalTypeBreedSummary, // 검색 옵션에서 확인한 축종·품종 (예: "개 · 믹스견"), 확인 전에는 빈 문자열
   // isUploading prop은 이미 구조 분해 할당에 포함되어 있습니다.
 }) => {
   // isExpanded 상태를 더 이상 내부에서 관리하지 않습니다.
@@ -70,15 +71,10 @@ const AnimalRegistrationCard = ({
     setSuccessMessage,
     errorMessage,
     setErrorMessage,
+    animalTypeBreedSummary,
   });
 
-  // react-select 옵션 정의 -> MUI Chip 옵션으로 변경
-  const upkindOptions = [
-    { key: 'dog', label: '개', apiCode: '417000' },
-    { key: 'cat', label: '고양이', apiCode: '422400' },
-    { key: 'etc', label: '기타', apiCode: '429900' },
-  ];
-
+  // 동물 종류(축종)와 품종은 검색 옵션의 "축종 확인"에서 정한다. 저장할 때 App.js가 그 값을 payload에 넣는다.
   const sexOptions = [
     { key: 'male', label: '수컷', apiCode: 'M' },
     { key: 'female', label: '암컷', apiCode: 'F' },
@@ -106,12 +102,10 @@ const AnimalRegistrationCard = ({
   // TODO: 아래 value 및 onChange는 App.js에서 상태 관리 후 props로 받아야 합니다.
   // 임시로 useState를 사용하여 각 컴포넌트의 동작을 확인합니다. (나중에 제거 또는 App.js로 이전)
   const [animalName, setAnimalName] = useState('');
-  const [kind, setKind] = useState('');
   const [specialMark, setSpecialMark] = useState('');
   const [missingLocation, setMissingLocation] = useState('');
   const [missingDetails, setMissingDetails] = useState('');
 
-  const [selectedUpkind, setSelectedUpkind] = useState(''); // 단일 선택으로 변경
   const [selectedSex, setSelectedSex] = useState(''); // 단일 선택
   const [selectedColors, setSelectedColors] = useState([]); // 다중 선택 유지 (Chip은 여러 개 선택 가능)
   const [selectedNeuter, setSelectedNeuter] = useState(''); // 단일 선택
@@ -121,13 +115,11 @@ const AnimalRegistrationCard = ({
   const handleResetAll = () => {
     // 텍스트 입력 필드 초기화
     setAnimalName('');
-    setKind('');
     setSpecialMark('');
     setMissingLocation('');
     setMissingDetails('');
 
-    // MUI Chip 선택 필드 초기화
-    setSelectedUpkind(''); // 단일 선택 초기화
+    // MUI Chip 선택 필드 초기화 (축종·품종은 부모의 handleReset이 지운다)
     setSelectedSex('');    // 단일 선택 초기화
     setSelectedColors([]); // 다중 선택 초기화
     setSelectedNeuter(''); // 단일 선택 초기화
@@ -176,15 +168,12 @@ const AnimalRegistrationCard = ({
     }
 
     // 2. 모든 입력 데이터 수집
-    const selectedUpkindOption = upkindOptions.find(option => option.key === selectedUpkind);
     const selectedSexOption = sexOptions.find(option => option.key === selectedSex);
     const selectedNeuterOption = neuterOptions.find(option => option.key === selectedNeuter);
 
     const animalData = {
       name: animalName.trim(),
-      upkindnm: selectedUpkindOption ? selectedUpkindOption.label : '', // 사용자가 선택한 축종의 label 값
-      upkindcd: selectedUpkindOption ? selectedUpkindOption.apiCode : '', // 사용자가 선택한 축종의 apiCode 값
-      kindnm: kind.trim(),
+      // upkindnm·upkindcd·kindnm·user_confirmed_breed_code는 App.js가 확인한 축종·품종으로 채운다.
       sexcd: selectedSexOption ? selectedSexOption.apiCode : '', // 사용자가 선택한 성별의 apiCode 값
       colorcd: selectedColors.join(','), // DB에 배열 저장이 안되면 콤마 구분 문자열로
       neuteryn: selectedNeuterOption ? selectedNeuterOption.apiCode : '', // 사용자가 선택한 중성화 여부의 apiCode 값
@@ -257,31 +246,13 @@ const AnimalRegistrationCard = ({
               required // HTML5 기본 유효성 검사
             />
           </div>
+          {/* 축종·품종은 아래 "검색 옵션"의 축종 확인에서 정한 값이 그대로 저장된다. */}
           <div className="form-field">
-            <label className="form-label">품종:</label>
-            <TextField
-              fullWidth
-              margin="dense"
-              placeholder="예: 말티즈"
-              value={kind} // 임시 상태 연결
-              onChange={(e) => setKind(e.target.value)} // 임시 핸들러
-              sx={{ backgroundColor: '#f5f5f5' }}
-            />
-          </div>
-
-          <div className="form-field form-field-chip-select">
-            <label className="form-label">동물 종류:</label>
-            <Stack direction="row" spacing={1}>
-              {upkindOptions.map((option) => (
-                <Chip
-                  key={option.key}
-                  label={option.label}
-                  clickable
-                  color={selectedUpkind === option.key ? "primary" : "default"}
-                  onClick={() => handleChipClick(setSelectedUpkind, option.key)}
-                />
-              ))}
-            </Stack>
+            <span className="form-label">축종·품종:</span>
+            <p className="animal-type-breed-summary">
+              {animalTypeBreedSummary ||
+                "사진을 올린 뒤 아래 '검색 옵션'에서 축종을 확인하면 여기에 표시됩니다."}
+            </p>
           </div>
 
           <div className="form-field form-field-chip-select">

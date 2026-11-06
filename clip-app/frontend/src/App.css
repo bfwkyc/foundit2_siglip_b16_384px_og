@@ -271,3 +271,11 @@
   color: #666;
   margin: 0;
 }
+
+/* 검색 버튼 아래 안내 문구 (축종을 먼저 확인해 달라는 말 등) */
+.search-guide-text {
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  opacity: 0.8;
+}

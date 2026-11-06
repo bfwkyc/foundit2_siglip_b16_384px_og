@@ -79,6 +79,14 @@
   margin-bottom: 10px;
 }
 
+/* 검색 옵션에서 확인한 축종·품종을 보여 주는 읽기 전용 줄 */
+.animal-info-form .animal-type-breed-summary {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed #bbb;
+  border-radius: 4px;
+}
+
 .form-actions {
   margin-top: 20px;
   display: flex;
