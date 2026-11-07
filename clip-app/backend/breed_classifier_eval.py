@@ -147,7 +147,7 @@ def load_public_rows(breed_catalog: dict) -> list[dict]:
     while True:
         page = (
             supabase.table(PUBLIC_TABLE)
-            .select("desertionno, kindcd, upkindcd, colorcd, popfile1, image_embedding_siglip2, image_embedding_2_siglip2")
+            .select("desertionno, kindcd, upkindcd, colorcd, popfile1, db_created_at, image_embedding_siglip2, image_embedding_2_siglip2")
             .not_.is_("image_embedding_siglip2", "null")
             .order("desertionno")
             .range(len(rows), len(rows) + DB_PAGE_SIZE - 1)
@@ -161,6 +161,8 @@ def load_public_rows(breed_catalog: dict) -> list[dict]:
     labeled = [
         {
             "desertionno": row["desertionno"],
+            "kindcd": row["kindcd"],
+            "db_created_at": row.get("db_created_at"),  # 6단계: 새로 쌓인 행만 따로 떼어 재는 데 쓴다
             "animal_type": pc.UPKIND_TO_ANIMAL_TYPE.get(row["upkindcd"]),
             "group": group_by_source[row["kindcd"]],
             "colorcd": row.get("colorcd") or "",
