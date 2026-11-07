@@ -194,3 +194,15 @@ p.success-message, p.error-message, p.loading-message {
 .card-header .expand-button {
   /* 기존의 스타일을 그대로 유지 */
 } 
+
+
+/* 어두운 모드: 성별·털색·중성화 칩(선택하지 않은 것)이 어두운 바탕에서 읽히지 않았다(대비 1.2:1).
+   품종 선택 칩과 같은 회색 채움 + 밝은 글자로 바꾼다(2026-11-07). */
+.dark-mode .animal-info-form .MuiChip-root:not(.MuiChip-colorPrimary) {
+  background-color: #3a424b;
+  color: #eef1f4;
+}
+
+.dark-mode .animal-info-form .MuiChip-root:not(.MuiChip-colorPrimary):hover {
+  background-color: #4a545f;
+}
