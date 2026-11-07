@@ -25,6 +25,7 @@ from postgrest.exceptions import APIError
 import prompt_catalog as pc
 import breed_priority as bp
 import public_filters as pf
+import image_proxy_guard as igp
 from breed_classifier import get_breed_classifier, get_breed_classifier_status
 from siglip2_service import (
     SIGLIP2_EMBEDDING_DIM,
@@ -571,6 +572,12 @@ def image_proxy():
 
     decoded_url = unquote(image_url)
     decoded_url = decoded_url.strip() # URL 양 끝의 공백 제거
+
+    # 공개 배포 전 보안(SSRF 방지): 허용 목록(기본 openapi.animal.go.kr)에 없는 주소는 가져오지 않는다.
+    if not igp.image_proxy_allowed(decoded_url, igp.allowed_hosts_from_env()):
+        logger.warning("Image proxy: 허용 목록에 없는 주소를 거절했습니다.")
+        return jsonify({'error': '허용되지 않은 이미지 주소입니다.'}), 403
+
     logger.info(f"Proxying image from URL: {decoded_url}")
 
     try:
@@ -579,7 +586,11 @@ def image_proxy():
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
             'Expect': ''  # Expect 헤더 비활성화
         }
-        response = requests.get(decoded_url, headers=headers, stream=True, timeout=10)
+        # 리다이렉트는 따라가지 않는다(허용된 주소가 안쪽 주소로 돌려 보내는 우회 방지).
+        response = requests.get(decoded_url, headers=headers, stream=True, timeout=10, allow_redirects=False)
+        if 300 <= response.status_code < 400:
+            logger.warning(f"Image proxy: 리다이렉트 응답({response.status_code})은 따라가지 않습니다.")
+            return jsonify({'error': '이미지 서버가 다른 주소로 안내해 가져올 수 없습니다.'}), 502
         response.raise_for_status()  # HTTP 오류 발생 시 예외 발생
 
         # 원본 Content-Type 유지 및 CORS 헤더 추가
