@@ -118,5 +118,51 @@ check("1200행도 행을 잃지 않고 말티즈가 앞에 온다",
       body["query_info"])
 rows_to_return = FAKE_ROWS
 
+# 8. 종료된 동물·공고 기간이 지난 동물 거르기 (2026-11-07)
+import os
+
+FILTER_ROWS = [
+    {"desertionno": "f1", "kindcd": kind("DOG_MIXED"), "similarity": 0.95, "upkindnm": "개", "processstate": "보호중", "noticeedt": "99991231"},       # 남음
+    {"desertionno": "f2", "kindcd": kind("DOG_MIXED"), "similarity": 0.90, "upkindnm": "개", "processstate": "종료(반환)", "noticeedt": "99991231"},    # 종료
+    {"desertionno": "f3", "kindcd": kind("DOG_MIXED"), "similarity": 0.85, "upkindnm": "개", "processstate": "보호중", "noticeedt": "20200101"},       # 기간 지남
+    {"desertionno": "f4", "kindcd": kind("DOG_MIXED"), "similarity": 0.80, "upkindnm": "개", "processstate": "종료(자연사)", "noticeedt": "20200101"},  # 종료 + 기간 지남
+    {"desertionno": "f5", "kindcd": kind("DOG_MALTESE"), "similarity": 0.70, "upkindnm": "개", "processstate": "보호중", "noticeedt": None},          # 값 없음 → 남음
+    {"desertionno": "f6", "kindcd": kind("DOG_MALTESE"), "similarity": 0.60, "upkindnm": "개", "processstate": None, "noticeedt": "bad"},            # 남음
+]
+rows_to_return = FILTER_ROWS
+for name in ("PUBLIC_SEARCH_HIDE_ENDED", "PUBLIC_SEARCH_HIDE_NOTICE_ENDED"):
+    os.environ.pop(name, None)
+try:
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    info = body["query_info"]
+    check("거르기 기본값: 종료·기간 지난 행이 빠지고 값이 없는 행은 남는다", code == 200 and ids(body) == ["f1", "f5", "f6"], ids(body))
+    check("거르기 기본값: query_info 개수", info["results_count"] == 3 and info["results_count_before_filter"] == 6
+          and info["hidden_ended"] == 2 and info["hidden_notice_ended"] == 1, info)
+    check("거르기 기본값: 행 내용은 그대로", body["results"][0] == FILTER_ROWS[0])
+
+    code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE"]})
+    check("거른 뒤 품종 우선순위 정렬(말티즈 먼저)과 묶음 개수", code == 200 and ids(body) == ["f5", "f6", "f1"]
+          and body["query_info"]["breed_priority_counts"] == [2], (ids(body), body["query_info"]))
+
+    os.environ["PUBLIC_SEARCH_HIDE_NOTICE_ENDED"] = "0"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("공고 기간 기준만 끄면 종료만 빠진다", ids(body) == ["f1", "f3", "f5", "f6"]
+          and body["query_info"]["hidden_ended"] == 2 and body["query_info"]["hidden_notice_ended"] == 0, (ids(body), body["query_info"]))
+
+    os.environ["PUBLIC_SEARCH_HIDE_ENDED"] = "off"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("둘 다 끄면 그대로(순서도)", ids(body) == [r["desertionno"] for r in FILTER_ROWS]
+          and body["query_info"]["results_count"] == 6 and body["query_info"]["hidden_ended"] == 0
+          and body["query_info"]["hidden_notice_ended"] == 0, (ids(body), body["query_info"]))
+finally:
+    for name in ("PUBLIC_SEARCH_HIDE_ENDED", "PUBLIC_SEARCH_HIDE_NOTICE_ENDED"):
+        os.environ.pop(name, None)
+rows_to_return = FAKE_ROWS
+
+# 기존 가짜 행(처리 상태·공고일 칸 없음)은 기본값에서도 하나도 빠지지 않는다
+code, body = post({"embedding": EMB, "animal_type": "개"})
+check("칸이 없는 행은 거르지 않는다(기존 동작 유지)", ids(body) == ORIGINAL and body["query_info"]["hidden_ended"] == 0
+      and body["query_info"]["hidden_notice_ended"] == 0 and body["query_info"]["results_count_before_filter"] == 6, body["query_info"])
+
 print(f"\n결과: {'모두 통과' if not failures else 'FAIL ' + str(failures)}")
 sys.exit(1 if failures else 0)

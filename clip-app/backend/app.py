@@ -24,6 +24,7 @@ from PIL import Image
 from postgrest.exceptions import APIError
 import prompt_catalog as pc
 import breed_priority as bp
+import public_filters as pf
 from breed_classifier import get_breed_classifier, get_breed_classifier_status
 from siglip2_service import (
     SIGLIP2_EMBEDDING_DIM,
@@ -518,7 +519,21 @@ def search_public_animals():
             match_threshold=match_threshold,
             match_count=match_count
         )
-        
+
+        # 종료된 동물과 공고 기간이 지난 동물을 거른다(우선순위 정렬 앞에서). DB 함수는 바꾸지 않는다.
+        # 값이 없는 행은 거르지 않는다. 환경 변수 PUBLIC_SEARCH_HIDE_ENDED·PUBLIC_SEARCH_HIDE_NOTICE_ENDED(기본 1)로 끈다.
+        filter_settings = pf.read_filter_settings()
+        results_before_filter = len(results)
+        results, hidden_counts = pf.filter_public_results(
+            results, filter_settings['hide_ended'], filter_settings['hide_notice_ended'], pf.korea_today()
+        )
+        query_info = {
+            **query_info,
+            'results_count': len(results),
+            'results_count_before_filter': results_before_filter,
+            **hidden_counts,
+        }
+
         # 우선순위 묶음이 있으면 [그룹1(유사도순), 그룹2, 그룹3, 그 밖(유사도순)] 순서로 다시 정렬한다. 행은 빼거나 늘리지 않는다.
         breed_priority_counts = []
         if priority_groups:
