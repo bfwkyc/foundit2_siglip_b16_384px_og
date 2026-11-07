@@ -1,652 +1,499 @@
-# Backend script to fetch data from public API, process it, and store in Supabase DB.
-# Placeholder for now. 
-# num_of_rows
+"""공공 API(농림축산식품부 유기동물 조회)에서 동물 정보를 받아 SigLIP 2 벡터와 함께 Supabase 공공 테이블에 저장한다.
 
-import os
+SigLIP 1(768차원) 모델은 올리지 않고 SigLIP 1 칸(image_embedding, image_embedding_2)은 새 행에서 비워 둔다
+(기획서 §4.2, 2026-11-07). 사진 1·2의 SigLIP 2 벡터(1152차원)만 만든다.
+
+실행 (WSL, GPU 필요):
+    cd /mnt/c/code/foundit2_siglip_b16_384px_og/clip-app/backend && source .venv/bin/activate
+    python api_to_db.py                          # 점검 모드: API와 DB를 읽기만 한다(사진·GPU·DB 쓰기 없음)
+    python api_to_db.py --apply --limit 10       # API 목록의 처음 10개 항목만 처리해 저장
+    python api_to_db.py --apply                  # 목록 전체 처리
+
+처리 규칙
+- 새 행: 사진 1의 SigLIP 2 벡터가 만들어졌을 때만 저장한다. 사진 2는 실패해도 저장하고 상태를 기록한다.
+- 이미 있는 행: 사진 주소가 같고 해당 칸이 completed(또는 failed)면 사진을 다시 받지 않고 메타데이터(처리 상태·
+  공고일 등)와 갱신 시각만 고친다. API 값이 None(항목이 없음)인 메타데이터 칸은 DB 값을 그대로 둔다(빈 문자열은 쓴다).
+  주소가 바뀌었거나 칸이 pending이면 그 칸만 다시 계산한다. 주소가 바뀐 칸의 계산이 끝나지 않으면(일시 오류·차단·
+  중단) 사진 주소도 바꾸지 않아 옛 벡터와 새 주소가 어긋나지 않게 한다.
+- 이번 목록에 없는 기존 행은 건드리지 않는다(개수만 보고).
+- 403·429가 연속 3번이면 멈춘다(차단을 우회하지 않는다). 공공 API 키는 출력하지 않는다.
+- 처리 결과 JSON(--log)은 10건마다, 그리고 끝나거나 중단될 때 쓴다(되돌리기 목록: 새로 넣은 desertionno와 갱신 전 값).
+"""
+from __future__ import annotations
+
+import argparse
 import atexit
+import datetime
+import json
+import logging
+import os
+import ssl
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from urllib.parse import quote, quote_plus
+
 import requests
 from dotenv import load_dotenv
-from supabase import create_client, Client
-from PIL import Image
-from transformers import AutoProcessor, AutoModel
-import torch
-import datetime # Added for timestamp
-import ssl # For TLS context
 from requests.adapters import HTTPAdapter
 from urllib3.poolmanager import PoolManager
-import logging # 로깅 라이브러리 추가
-import traceback # 스택 트레이스 로깅을 위해 추가
-import time
-from siglip2_service import get_siglip2_service
 
-# 로깅 설정
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-SCRIPT_START_TIME = time.perf_counter()
+import backfill_siglip2_embeddings as bf
+
+BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(BACKEND_DIR / ".env")
+
+TARGET_TABLE_NAME = "api_animal_data_siglip_b_16_384px"
+PUBLIC_API_NUM_ROWS_ENV = "PUBLIC_API_NUM_ROWS"
+API_BASE_URL = "https://apis.data.go.kr/1543061/abandonmentPublicService_v2/abandonmentPublic_v2"
+API_MAX_ROWS = 1000
+API_TIMEOUT_SECONDS = 30
+EXISTING_CHUNK = 100            # .in_() 한 번에 조회할 desertionno 개수
+UNIQUE_VIOLATION = "23505"
+DB_ERROR_STREAK_LIMIT = 5
+LOG_EVERY = 10                  # 처리 결과 JSON을 이만큼마다 쓴다
+
+# 메타데이터 키(snake_case). DB 열 이름은 db_column()으로 바꾼다. kind_full_nm은 DB에 넣지 않는다(예전부터 제외).
+METADATA_KEYS = [
+    "happen_dt", "happen_place", "up_kind_cd", "up_kind_nm", "kind_cd", "kind_nm", "color_cd", "age", "weight",
+    "notice_no", "notice_sdt", "notice_edt", "popfile1", "popfile2", "rfid_cd", "process_state", "sex_cd",
+    "neuter_yn", "special_mark", "care_reg_no", "care_nm", "care_tel", "care_addr", "care_owner_nm", "org_nm",
+    "etc_bigo", "upd_tm",
+]
+PHOTO_KEYS = ("popfile1", "popfile2")
+PHOTO_KEY_OF_SLOT = {1: "popfile1", 2: "popfile2"}
 
 
-def log_script_elapsed_time() -> None:
-    elapsed_seconds = time.perf_counter() - SCRIPT_START_TIME
-    logging.info(
-        "api_to_db.py total elapsed time: %.2f seconds",
-        elapsed_seconds,
-    )
+class ApiError(RuntimeError):
+    """공공 API 호출·응답 오류. 메시지에는 API 키가 들어가지 않는다."""
 
 
-atexit.register(log_script_elapsed_time)
-
-# Custom HTTPAdapter to force TLS version and adjust ciphers
+# Custom HTTPAdapter: 공공 API 서버와 연결하려면 SSL 보안 수준을 낮춰야 한다(.cursor/rules/8. 공공 api 처리 과정.mdc).
 class CustomTLSAdapter(HTTPAdapter):
     def init_poolmanager(self, connections, maxsize, block=False):
-        # Create a custom SSL context
         context = ssl.create_default_context()
-        # context.ssl_version = ssl.PROTOCOL_TLSv1_2 # Already tried, can be redundant or part of default context
-        context.set_ciphers('DEFAULT@SECLEVEL=1') # Lower security level, more compatible ciphers
-        # Alternatively, try a specific list if the above doesn't work, e.g.:
-        # context.set_ciphers('ECDHE+AESGCM:CHACHA20') # Modern ciphers
-        # Or be more permissive for older servers (less secure):
-        # context.set_ciphers('ALL')
-
+        context.set_ciphers('DEFAULT@SECLEVEL=1')  # 보안 수준을 낮춰 오래된 암호화 방식도 허용
         self.poolmanager = PoolManager(
             num_pools=connections,
             maxsize=maxsize,
             block=block,
-            ssl_context=context # Use the custom SSL context
+            ssl_context=context,
         )
 
-# Load environment variables from .env file
-load_dotenv()
 
-# Get environment variables
-SUPABASE_URL = os.environ.get("SUPABASE_URL")
-SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
-PUBLIC_API_SERVICE_KEY = os.environ.get("PUBLIC_API_SERVICE_KEY")
-MODEL_NAME = os.environ.get("MODEL_NAME") # Already in .env, will be used for CLIP
+# ----------------------------------------------------------------------------------------------
+# 순수 함수 (DB·GPU·네트워크 없음, test_api_to_db.py가 시험한다)
+# ----------------------------------------------------------------------------------------------
+def db_column(py_key: str) -> str:
+    """snake_case 키를 DB 열 이름으로. 예: 'happen_dt' → 'happendt'."""
+    return py_key.lower().replace("_", "")
 
-TARGET_TABLE_NAME = "api_animal_data_siglip_b_16_384px" # 대상 테이블 이름 변경
-PUBLIC_API_NUM_ROWS_ENV = "PUBLIC_API_NUM_ROWS"
 
-# Initialize Supabase client
-supabase: Client | None = None
-if SUPABASE_URL and SUPABASE_KEY:
+def map_api_item(api_item: dict) -> dict:
+    """API 항목 하나를 snake_case 키의 dict로 옮긴다(예전 process_animal_data의 매핑 규칙 그대로)."""
+    raw_number = api_item.get("desertionNo")
+    desertion_no = str(raw_number).strip() if raw_number not in (None, "") else None  # DB 열이 text라 문자열로 맞춘다
+    return {
+        "desertion_no": desertion_no or None,
+        "happen_dt": api_item.get("happenDt"),
+        "happen_place": api_item.get("happenPlace"),
+        "kind_full_nm": api_item.get("kindFullNm", api_item.get("kindCd")),
+        "up_kind_cd": api_item.get("upKindCd") or api_item.get("upkindCd"),
+        "up_kind_nm": api_item.get("upKindNm"),
+        "kind_cd": api_item.get("kindCd"),
+        "kind_nm": api_item.get("kindNm"),
+        "color_cd": api_item.get("colorCd"),
+        "age": api_item.get("age"),
+        "weight": api_item.get("weight"),
+        "notice_no": api_item.get("noticeNo"),
+        "notice_sdt": api_item.get("noticeSdt"),
+        "notice_edt": api_item.get("noticeEdt"),
+        "popfile1": api_item.get("popfile1"),
+        "popfile2": api_item.get("popfile2"),
+        "rfid_cd": api_item.get("rfidCd"),
+        "process_state": api_item.get("processState"),
+        "sex_cd": api_item.get("sexCd"),
+        "neuter_yn": api_item.get("neuterYn"),
+        "special_mark": api_item.get("specialMark"),
+        "care_reg_no": api_item.get("careRegNo"),
+        "care_nm": api_item.get("careNm"),
+        "care_tel": api_item.get("careTel"),
+        "care_addr": api_item.get("careAddr"),
+        "care_owner_nm": api_item.get("careOwnerNm"),
+        "org_nm": api_item.get("orgNm"),
+        "etc_bigo": api_item.get("etcBigo"),
+        "upd_tm": api_item.get("updTm"),
+    }
+
+
+def to_db_columns(mapped: dict) -> dict:
+    """매핑된 dict를 DB 열 이름 dict로(desertionno + 메타데이터). SigLIP 1 칸은 만들지 않는다."""
+    row = {"desertionno": mapped.get("desertion_no")}
+    for key in METADATA_KEYS:
+        row[db_column(key)] = mapped.get(key)
+    return row
+
+
+def parse_api_response(data: dict) -> tuple[list[dict], int | None]:
+    """API 응답에서 (항목 리스트, 전체 개수)를 꺼낸다. 결과 코드가 00이 아니면 ApiError."""
+    header = (data.get("response") or {}).get("header") or {}
+    if header.get("resultCode") != "00":
+        raise ApiError(f"API error: {header.get('resultMsg', 'Unknown API error')} (ResultCode: {header.get('resultCode')})")
+    body = (data.get("response") or {}).get("body") or {}
+    items = body.get("items")
+    if not items:                       # 결과가 없으면 items가 빈 문자열로 올 수 있다
+        item_list = []
+    else:
+        item_list = items.get("item", []) if isinstance(items, dict) else []
+        if isinstance(item_list, dict):  # 항목이 하나면 dict로 온다
+            item_list = [item_list]
+    total = body.get("totalCount")
     try:
-        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
-        logging.info("Supabase client initialized successfully.")
-    except Exception as e:
-        logging.error(f"Error initializing Supabase client: {e}")
-        logging.error(traceback.format_exc())
-        supabase = None
-else:
-    logging.warning("Supabase URL or Key is missing. Supabase client not initialized.")
+        total = int(total) if total is not None else None
+    except (TypeError, ValueError):
+        total = None
+    return [item for item in item_list if isinstance(item, dict)], total
 
-# Initialize CLIP model and processor
-device = "cuda" if torch.cuda.is_available() else "cpu"
-logging.info(f"Using device: {device}")
-clip_processor = None
-clip_model = None
-siglip2_service = None
-try:
-    clip_processor = AutoProcessor.from_pretrained(MODEL_NAME)
-    clip_model = AutoModel.from_pretrained(MODEL_NAME).to(device)
-    logging.info(f"CLIP model {MODEL_NAME} loaded successfully on {device}.")
 
-    if device != "cuda":
-        raise RuntimeError("api_to_db.py requires CUDA for SigLIP 2 dual embedding generation.")
-    siglip2_service = get_siglip2_service()
-    logging.info("SigLIP 2 service loaded for dual embedding generation.")
-except Exception as e:
-    logging.error(f"Error loading CLIP model: {e}")
-    logging.error(traceback.format_exc())
-    clip_processor = None
-    clip_model = None
-    siglip2_service = None
-
-logging.info("Environment variables loaded.")
-if not all([SUPABASE_URL, SUPABASE_KEY, PUBLIC_API_SERVICE_KEY, MODEL_NAME]):
-    logging.warning("One or more environment variables are missing. Please check your .env file.")
-else:
-    logging.info(f"Supabase URL: {SUPABASE_URL[:30]}...")
-    logging.info("Public API Service Key: configured")
-    logging.info(f"CLIP Model Name: {MODEL_NAME}")
-    logging.info(f"Target Supabase table: {TARGET_TABLE_NAME}")
-
-# Placeholder for the rest of the script
-
-def process_animal_data(api_item):
-    """
-    Processes a single animal item from the API response.
-    Extracts metadata, downloads image, and generates CLIP embedding.
-
-    Args:
-        api_item (dict): A dictionary representing a single animal's data from the API.
-
-    Returns:
-        dict: A dictionary containing processed metadata and image embedding,
-              or None if processing fails (e.g., image download or embedding error).
-    """
-    if not clip_model or not clip_processor:
-        logging.error("CLIP model/processor not loaded. Cannot process animal data.")
-        return None
-
-    processed_data = {}
-    try:
-        # Map API fields to database columns based on "250515 개발 계획.md"
-        # Ensure all keys in processed_data are lowercase to match DB column names
-        processed_data['desertion_no'] = api_item.get('desertionNo')
-        processed_data['happen_dt'] = api_item.get('happenDt')
-        processed_data['happen_place'] = api_item.get('happenPlace')
-        processed_data['kind_full_nm'] = api_item.get('kindFullNm', api_item.get('kindCd'))
-        processed_data['up_kind_cd'] = api_item.get('upKindCd') or api_item.get('upkindCd')
-        processed_data['up_kind_nm'] = api_item.get('upKindNm')
-        processed_data['kind_cd'] = api_item.get('kindCd')
-        processed_data['kind_nm'] = api_item.get('kindNm')
-        processed_data['color_cd'] = api_item.get('colorCd')
-        processed_data['age'] = api_item.get('age')
-        processed_data['weight'] = api_item.get('weight')
-        processed_data['notice_no'] = api_item.get('noticeNo')
-        processed_data['notice_sdt'] = api_item.get('noticeSdt')
-        processed_data['notice_edt'] = api_item.get('noticeEdt')
-        
-        image_url = api_item.get('popfile1')
-        processed_data['popfile1'] = image_url
-        processed_data['popfile2'] = api_item.get('popfile2')
-        processed_data['rfid_cd'] = api_item.get('rfidCd')
-        processed_data['process_state'] = api_item.get('processState')
-        processed_data['sex_cd'] = api_item.get('sexCd')
-        processed_data['neuter_yn'] = api_item.get('neuterYn')
-        processed_data['special_mark'] = api_item.get('specialMark')
-        processed_data['care_reg_no'] = api_item.get('careRegNo')
-        processed_data['care_nm'] = api_item.get('careNm')
-        processed_data['care_tel'] = api_item.get('careTel')
-        processed_data['care_addr'] = api_item.get('careAddr')
-        processed_data['care_owner_nm'] = api_item.get('careOwnerNm')
-        processed_data['org_nm'] = api_item.get('orgNm')
-        processed_data['etc_bigo'] = api_item.get('etcBigo')
-        processed_data['upd_tm'] = api_item.get('updTm')
-
-        if not image_url:
-            logging.warning(f"No image URL (popfile1) for desertion_no: {processed_data.get('desertion_no')}. Skipping embedding generation.")
-            return None 
-
-        logging.info(f"Downloading image for desertion_no: {processed_data.get('desertion_no')} from {image_url}")
-        
-        session = requests.Session()
-        session.mount('http://', CustomTLSAdapter())
-        session.mount('https://', CustomTLSAdapter())
-        image_response = session.get(image_url, stream=True, timeout=10)
-        image_response.raise_for_status()
-        image = Image.open(image_response.raw).convert("RGB")
-        embedding_total_ms = 0.0
-        popfile1_embedding_start = time.perf_counter()
-
-        with torch.no_grad():
-            inputs = clip_processor(text=None, images=image, return_tensors="pt", padding=True)
-            inputs = {k: v.to(device) for k, v in inputs.items()}
-            image_features = clip_model.get_image_features(**inputs)
-            
-            # Sigmoid Activation and L2 Normalization
-            # image_features = torch.sigmoid(image_features) # Sigmoid activation REMOVED
-            image_features = torch.nn.functional.normalize(image_features, p=2, dim=-1) # L2 normalization
-            
-        embedding = image_features.cpu().numpy().flatten().tolist()
-        embedding_dimension = len(embedding)
-        processed_data['image_embedding'] = embedding
-        logging.info(f"Successfully generated embedding for desertion_no: {processed_data.get('desertion_no')}. Dimension: {embedding_dimension}")
-
-        processed_data['image_embedding_siglip2'] = None
-        processed_data['image_embedding_siglip2_status'] = 'pending'
-        processed_data['image_embedding_siglip2_error'] = None
-        processed_data['image_embedding_siglip2_created_at'] = None
-        try:
-            siglip2_embedding = siglip2_service.generate_image_embedding_from_image(image)
-            processed_data['image_embedding_siglip2'] = siglip2_embedding.tolist()
-            processed_data['image_embedding_siglip2_status'] = 'completed'
-            processed_data['image_embedding_siglip2_created_at'] = (
-                datetime.datetime.now(datetime.timezone.utc).isoformat()
-            )
-            logging.info(
-                f"Successfully generated SigLIP 2 embedding for "
-                f"desertion_no: {processed_data.get('desertion_no')}. "
-                f"Dimension: {len(processed_data['image_embedding_siglip2'])}"
-            )
-        except Exception as siglip2_error:
-            logging.error(
-                f"Failed to generate SigLIP 2 popfile1 embedding for "
-                f"desertion_no: {processed_data.get('desertion_no')}: "
-                f"{siglip2_error}"
-            )
-            logging.error(traceback.format_exc())
-            processed_data['image_embedding_siglip2_status'] = 'failed'
-            processed_data['image_embedding_siglip2_error'] = (
-                f"{type(siglip2_error).__name__}: {siglip2_error}"
-            )[:2000]
-
-        popfile1_embedding_ms = (
-            time.perf_counter() - popfile1_embedding_start
-        ) * 1000
-        embedding_total_ms += popfile1_embedding_ms
-        logging.info(
-            f"Embedding time for popfile1, desertion_no: "
-            f"{processed_data.get('desertion_no')}: "
-            f"{popfile1_embedding_ms:.2f} ms"
-        )
-
-        # popfile2 임베딩은 신규 API 데이터 저장 시 함께 생성합니다.
-        # popfile2 처리 실패가 popfile1 기반 데이터 저장까지 중단시키지 않도록
-        # 상태와 오류를 row에 기록하고 계속 진행합니다.
-        popfile2_url = processed_data.get('popfile2')
-        processed_data['image_embedding_2_status'] = 'pending'
-        processed_data['image_embedding_2_error'] = None
-        processed_data['image_embedding_2_created_at'] = None
-
-        if not popfile2_url:
-            processed_data['image_embedding_2_status'] = 'failed'
-            processed_data['image_embedding_2_error'] = 'popfile2 URL is missing'
-            logging.warning(
-                f"No image URL (popfile2) for desertion_no: "
-                f"{processed_data.get('desertion_no')}"
-            )
-            processed_data['image_embedding_2_siglip2_status'] = 'failed'
-            processed_data['image_embedding_2_siglip2_error'] = (
-                'popfile2 URL is missing'
-            )
-            processed_data['image_embedding_2_siglip2_created_at'] = None
-        else:
-            popfile2_embedding_start = time.perf_counter()
-            try:
-                logging.info(
-                    f"Generating popfile2 embedding for desertion_no: "
-                    f"{processed_data.get('desertion_no')}"
-                )
-                popfile2_response = session.get(popfile2_url, stream=True, timeout=10)
-                popfile2_response.raise_for_status()
-                popfile2_image = Image.open(popfile2_response.raw).convert("RGB")
-
-                with torch.no_grad():
-                    popfile2_inputs = clip_processor(
-                        text=None,
-                        images=popfile2_image,
-                        return_tensors="pt",
-                        padding=True,
-                    )
-                    popfile2_inputs = {
-                        key: value.to(device)
-                        for key, value in popfile2_inputs.items()
-                    }
-                    popfile2_features = clip_model.get_image_features(
-                        **popfile2_inputs
-                    )
-                    popfile2_features = torch.nn.functional.normalize(
-                        popfile2_features,
-                        p=2,
-                        dim=-1,
-                    )
-
-                popfile2_embedding = (
-                    popfile2_features.cpu().numpy().flatten().tolist()
-                )
-                popfile2_dimension = len(popfile2_embedding)
-                if popfile2_dimension != 768:
-                    raise ValueError(
-                        f"Expected popfile2 embedding dimension 768, "
-                        f"got {popfile2_dimension}"
-                    )
-
-                processed_data['image_embedding_2'] = popfile2_embedding
-                processed_data['image_embedding_2_siglip2'] = None
-                processed_data['image_embedding_2_siglip2_status'] = 'pending'
-                processed_data['image_embedding_2_siglip2_error'] = None
-                processed_data['image_embedding_2_siglip2_created_at'] = None
-                try:
-                    siglip2_embedding_2 = (
-                        siglip2_service.generate_image_embedding_from_image(
-                            popfile2_image
-                        )
-                    )
-                    processed_data['image_embedding_2_siglip2'] = (
-                        siglip2_embedding_2.tolist()
-                    )
-                    processed_data['image_embedding_2_siglip2_status'] = 'completed'
-                    processed_data['image_embedding_2_siglip2_created_at'] = (
-                        datetime.datetime.now(datetime.timezone.utc).isoformat()
-                    )
-                    logging.info(
-                        f"Successfully generated SigLIP 2 embedding for "
-                        f"popfile2, desertion_no: "
-                        f"{processed_data.get('desertion_no')}. Dimension: "
-                        f"{len(processed_data['image_embedding_2_siglip2'])}"
-                    )
-                except Exception as siglip2_error:
-                    logging.error(
-                        f"Failed to generate SigLIP 2 popfile2 embedding for "
-                        f"desertion_no: "
-                        f"{processed_data.get('desertion_no')}: "
-                        f"{siglip2_error}"
-                    )
-                    logging.error(traceback.format_exc())
-                    processed_data['image_embedding_2_siglip2_status'] = 'failed'
-                    processed_data['image_embedding_2_siglip2_error'] = (
-                        f"{type(siglip2_error).__name__}: {siglip2_error}"
-                    )[:2000]
-
-                processed_data['image_embedding_2_status'] = 'completed'
-                processed_data['image_embedding_2_created_at'] = (
-                    datetime.datetime.now(datetime.timezone.utc).isoformat()
-                )
-                logging.info(
-                    f"Successfully generated popfile2 embedding for "
-                    f"desertion_no: {processed_data.get('desertion_no')}. "
-                    f"Dimension: {popfile2_dimension}"
-                )
-            except Exception as popfile2_error:
-                processed_data['image_embedding_2_status'] = 'failed'
-                processed_data['image_embedding_2_error'] = (
-                    f"{type(popfile2_error).__name__}: {popfile2_error}"
-                )[:2000]
-                processed_data['image_embedding_2_created_at'] = None
-                logging.error(
-                    f"Failed to generate popfile2 embedding for "
-                    f"desertion_no {processed_data.get('desertion_no')}: "
-                    f"{popfile2_error}"
-                )
-                logging.error(traceback.format_exc())
-
-            popfile2_embedding_ms = (
-                time.perf_counter() - popfile2_embedding_start
-            ) * 1000
-            embedding_total_ms += popfile2_embedding_ms
-            logging.info(
-                f"Embedding time for popfile2, desertion_no: "
-                f"{processed_data.get('desertion_no')}: "
-                f"{popfile2_embedding_ms:.2f} ms"
-            )
-
-        logging.info(
-            f"Total embedding time for desertion_no: "
-            f"{processed_data.get('desertion_no')}: "
-            f"{embedding_total_ms:.2f} ms"
-        )
-        return processed_data
-
-    except requests.exceptions.RequestException as e:
-        logging.error(f"Error downloading image {image_url if 'image_url' in locals() else 'unknown URL'} for desertion_no {processed_data.get('desertion_no')}: {e}")
-        logging.error(traceback.format_exc())
-        return None
-    except IOError as e:
-        logging.error(f"Error opening image {image_url if 'image_url' in locals() else 'unknown URL'} for desertion_no {processed_data.get('desertion_no')}: {e}")
-        logging.error(traceback.format_exc())
-        return None
-    except Exception as e:
-        logging.error(f"An unexpected error occurred during processing of desertion_no {processed_data.get('desertion_no')}: {e}")
-        logging.error(traceback.format_exc())
-        return None
-
-def save_to_supabase(animal_data_with_embedding):
-    """
-    Saves the processed animal data (metadata + embedding) to the Supabase DB.
-    Skips if desertion_no already exists.
-
-    Args:
-        animal_data_with_embedding (dict): The animal data to save.
-
-    Returns:
-        bool: True if data was saved or skipped due to existing entry, False on error.
-    """
-    if not supabase:
-        logging.error("Supabase client is not initialized. Cannot save data.")
-        return False
-
-    try:
-        # Check if the record already exists
-        # Ensure 'desertion_no' is used as the key if that's how it's stored in the dictionary
-        desertion_no_to_check = animal_data_with_embedding.get('desertion_no')
-        if not desertion_no_to_check:
-            logging.error("Error: desertion_no is missing in the data to be saved.")
-            return False
-
-        # Corrected usage: Use .select() with .eq() and .execute()
-        # Query to check if the desertion_no already exists
-        response = supabase.table(TARGET_TABLE_NAME).select('desertionno').eq('desertionno', desertion_no_to_check).execute()
-        
-        # Check if response.data is not empty, meaning the record exists
-        if response.data:
-            existing_row_update = {
-                'api_data_retrieved_at': datetime.datetime.now(
-                    datetime.timezone.utc
-                ).isoformat(),
-                'db_updated_at': datetime.datetime.now(
-                    datetime.timezone.utc
-                ).isoformat(),
-            }
-            for key in [
-                'image_embedding_siglip2',
-                'image_embedding_siglip2_status',
-                'image_embedding_siglip2_error',
-                'image_embedding_siglip2_created_at',
-                'image_embedding_2',
-                'image_embedding_2_siglip2',
-                'image_embedding_2_status',
-                'image_embedding_2_error',
-                'image_embedding_2_created_at',
-                'image_embedding_2_siglip2_status',
-                'image_embedding_2_siglip2_error',
-                'image_embedding_2_siglip2_created_at',
-            ]:
-                if key in animal_data_with_embedding:
-                    existing_row_update[key] = animal_data_with_embedding[key]
-
-            if existing_row_update:
-                supabase.table(TARGET_TABLE_NAME).update(
-                    existing_row_update
-                ).eq('desertionno', desertion_no_to_check).execute()
-                logging.info(
-                    f"Data for desertion_no {desertion_no_to_check} already exists. "
-                    f"Updated embeddings and synchronization timestamps."
-                )
-            return True
-
-        # animal_data_with_embedding의 키는 snake_case (예: 'desertion_no', 'api_data_retrieved_at')
-        # DB 컬럼명은 대부분 소문자(언더스코어 없음), 일부는 snake_case (예: 'desertionno', 'api_data_retrieved_at')
-
-        # api_data_retrieved_at는 여기서 설정 또는 이미 animal_data_with_embedding에 포함되어 있을 수 있음
-        if 'api_data_retrieved_at' not in animal_data_with_embedding:
-            animal_data_with_embedding['api_data_retrieved_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        
-        data_to_insert_db_keys = {}
-        for py_key, value in animal_data_with_embedding.items():
-            if py_key == 'kind_full_nm': # DB에 없는 컬럼이므로 제외
+def dedupe_items(mapped_items: list[dict]) -> list[dict]:
+    """같은 desertion_no가 여러 번 오면 처음 것만 남긴다. desertion_no가 없는 항목은 그대로 둔다(계획 단계에서 건너뜀)."""
+    seen, result = set(), []
+    for item in mapped_items:
+        key = item.get("desertion_no")
+        if key:
+            if key in seen:
                 continue
+            seen.add(key)
+        result.append(item)
+    return result
 
-            # DB 컬럼명으로 변환
-            if py_key in [
-                'api_data_retrieved_at',
-                'db_created_at',
-                'db_updated_at',
-                'image_embedding',
-                'image_embedding_2',
-                'image_embedding_siglip2',
-                'image_embedding_2_siglip2',
-                'image_embedding_2_status',
-                'image_embedding_2_error',
-                'image_embedding_2_created_at',
-                'image_embedding_siglip2_status',
-                'image_embedding_siglip2_error',
-                'image_embedding_siglip2_created_at',
-                'image_embedding_2_siglip2_status',
-                'image_embedding_2_siglip2_error',
-                'image_embedding_2_siglip2_created_at',
-            ]:
-                db_column_name = py_key # 이 컬럼들은 Python snake_case와 DB 컬럼명이 동일
-            else:
-                db_column_name = py_key.lower().replace('_', '') # 나머지는 소문자화 및 언더스코어 제거
-            
-            data_to_insert_db_keys[db_column_name] = value
 
-        insert_response = supabase.table(TARGET_TABLE_NAME).insert(data_to_insert_db_keys).execute()
+def plan_item(mapped: dict, existing: dict | None) -> dict:
+    """항목 하나의 처리 계획. action: skip_invalid / skip_no_photo / insert / refresh, embed: 벡터를 만들 사진 목록."""
+    if not mapped.get("desertion_no"):
+        return {"action": "skip_invalid", "embed": []}
+    urls = {slot: (mapped.get(bf.SLOTS[slot]["url"]) or "").strip() for slot in (1, 2)}
+    if existing is None:
+        if not urls[1]:
+            return {"action": "skip_no_photo", "embed": []}
+        embed = [{"slot": 1, "url": urls[1], "url_changed": False}]
+        if urls[2]:
+            embed.append({"slot": 2, "url": urls[2], "url_changed": False})
+        return {"action": "insert", "embed": embed}
+    embed = []
+    for slot in (1, 2):
+        url = urls[slot]
+        if not url:
+            continue
+        columns = bf.SLOTS[slot]
+        changed = (existing.get(columns["url"]) or "").strip() != url
+        pending = existing.get(columns["status"]) in (None, "pending")
+        if changed or pending:
+            embed.append({"slot": slot, "url": url, "url_changed": changed})
+    return {"action": "refresh", "embed": embed}
 
-        # Check if insert_response.data is not empty and handle potential errors
-        if insert_response.data:
-            logging.info(f"Successfully saved data for desertion_no {desertion_no_to_check} to {TARGET_TABLE_NAME}.")
-            return True
-        else:
-            # Handle cases where insert_response.data might be empty or error occurred
-            # Supabase client usually raises an exception on error, but good to check.
-            logging.error(f"Failed to save data for desertion_no {desertion_no_to_check} to {TARGET_TABLE_NAME}. Response: {insert_response}")
-            return False
 
-    except Exception as e:
-        logging.error(f"Error saving data for desertion_no {animal_data_with_embedding.get('desertion_no', 'N/A')} to {TARGET_TABLE_NAME}: {e}")
-        logging.error(traceback.format_exc())
-        return False
+def build_insert_row(mapped: dict, slot_updates: dict[int, dict], now_iso: str) -> dict:
+    """새 행. 메타데이터 + 수집 시각 + 슬롯별 SigLIP 2 칸. SigLIP 1 칸은 넣지 않는다(DB가 비워 둔다)."""
+    row = to_db_columns(mapped)
+    row["api_data_retrieved_at"] = now_iso
+    for values in slot_updates.values():
+        row.update(values)
+    return row
 
-def get_public_api_num_rows() -> int:
-    """Return the public API row count from the environment."""
-    raw_value = os.getenv(PUBLIC_API_NUM_ROWS_ENV, "10")
+
+def held_photo_slots(embed_targets: list[dict], slot_updates: dict[int, dict]) -> set[int]:
+    """주소가 바뀌었는데 계산 결과(성공·영구 실패)가 없는 칸. 이 칸의 사진 주소는 바꾸지 않는다."""
+    return {target["slot"] for target in embed_targets if target["url_changed"] and target["slot"] not in slot_updates}
+
+
+def build_existing_update(mapped: dict, slot_updates: dict[int, dict], now_iso: str,
+                          hold_photo_slots: frozenset | set = frozenset()) -> dict:
+    """이미 있는 행의 갱신 값.
+    - API 값이 None(항목이 없음)인 메타데이터 칸은 갱신하지 않는다(빈 문자열은 쓴다).
+    - 사진 주소는 API 값이 있고 hold_photo_slots에 없는 칸만 바꾼다.
+    """
+    update = {db_column(key): mapped.get(key) for key in METADATA_KEYS
+              if key not in PHOTO_KEYS and mapped.get(key) is not None}
+    for slot, key in PHOTO_KEY_OF_SLOT.items():
+        if slot not in hold_photo_slots and (mapped.get(key) or "").strip():
+            update[db_column(key)] = mapped[key]
+    update["api_data_retrieved_at"] = now_iso
+    update["db_updated_at"] = now_iso
+    for values in slot_updates.values():
+        update.update(values)
+    return update
+
+
+def before_values(existing: dict, update: dict) -> dict:
+    """되돌리기용: 갱신하는 칸의 지금 값(벡터 칸은 너무 크므로 뺀다)."""
+    vector_columns = {bf.SLOTS[slot]["vector"] for slot in (1, 2)}
+    return {key: existing.get(key) for key in update if key in existing and key not in vector_columns}
+
+
+def redact_secret(text: str, secret: str | None) -> str:
+    """오류 메시지에서 비밀값(원문, URL 인코딩형)을 지운다."""
+    if not secret:
+        return text
+    for variant in {secret, quote(secret, safe=""), quote_plus(secret)}:
+        text = text.replace(variant, "***")
+    return text
+
+
+def get_public_api_num_rows(raw_value: str | None = None) -> int:
+    """공공 API에서 받을 행 수(환경 변수 PUBLIC_API_NUM_ROWS, 기본 10)."""
+    if raw_value is None:
+        raw_value = os.getenv(PUBLIC_API_NUM_ROWS_ENV, "10")
     try:
         num_of_rows = int(raw_value)
     except ValueError as exc:
-        raise ValueError(
-            f"{PUBLIC_API_NUM_ROWS_ENV} must be an integer: {raw_value}"
-        ) from exc
-
+        raise ValueError(f"{PUBLIC_API_NUM_ROWS_ENV} must be an integer: {raw_value}") from exc
     if num_of_rows < 1:
-        raise ValueError(
-            f"{PUBLIC_API_NUM_ROWS_ENV} must be greater than 0: {num_of_rows}"
-        )
+        raise ValueError(f"{PUBLIC_API_NUM_ROWS_ENV} must be greater than 0: {num_of_rows}")
     return num_of_rows
 
 
-def fetch_recent_animals(api_key, num_of_rows=None):
-    """
-    Fetches the most recently registered lost animals from the public API.
+def key_range(values: list[str | None]) -> tuple[str | None, str | None]:
+    present = [value for value in values if value]
+    return (min(present), max(present)) if present else (None, None)
 
-    Args:
-        api_key (str): The API key for the public API.
-        num_of_rows (int): The number of rows to fetch.
 
-    Returns:
-        list: A list of animal items if successful, None otherwise.
-    """
-    if num_of_rows is None:
-        num_of_rows = get_public_api_num_rows()
-
-    logging.info(f"Fetching {num_of_rows} recent animals from public API.")
-    base_url = "https://apis.data.go.kr/1543061/abandonmentPublicService_v2/abandonmentPublic_v2"
-    params = {
-        "serviceKey": decode_service_key(api_key),
-        "_type": "json",
-        "numOfRows": str(num_of_rows),
-        "pageNo": "1",
-        # "upkind": "417000" # 예: 개만 가져오려면
-    }
-    
-    # SSL 문제를 피하기 위해 custom adapter 사용
+# ----------------------------------------------------------------------------------------------
+# 입출력 (API·DB·사진·GPU)
+# ----------------------------------------------------------------------------------------------
+def make_session() -> requests.Session:
     session = requests.Session()
-    session.mount('http://', CustomTLSAdapter())
-    session.mount('https://', CustomTLSAdapter())
+    session.mount("http://", CustomTLSAdapter())
+    session.mount("https://", CustomTLSAdapter())
+    return session
 
+
+def fetch_page(session: requests.Session, api_key: str, num_rows: int, page_no: int) -> tuple[list[dict], int | None]:
+    """공공 API 한 쪽을 받는다. 오류 메시지에서 API 키를 지운다."""
+    params = {"serviceKey": api_key, "_type": "json", "numOfRows": str(num_rows), "pageNo": str(page_no)}
     try:
-        response = session.get(base_url, params=params, timeout=30) # 타임아웃 증가
-        response.raise_for_status() # 오류 발생 시 예외 발생
-        logging.info(f"API call successful. Status code: {response.status_code}")
-        
+        response = session.get(API_BASE_URL, params=params, timeout=API_TIMEOUT_SECONDS)
+        response.raise_for_status()
         data = response.json()
-        if data.get("response", {}).get("header", {}).get("resultCode") == "00":
-            items = data.get("response", {}).get("body", {}).get("items", {}).get("item", [])
-            if not isinstance(items, list): # 항목이 하나일 경우 dict로 올 수 있음
-                items = [items]
-            logging.info(f"Successfully fetched {len(items)} items from API.")
-            return items
-        else:
-            error_msg = data.get("response", {}).get("header", {}).get("resultMsg", "Unknown API error")
-            logging.error(f"API error: {error_msg} (ResultCode: {data.get('response', {}).get('header', {}).get('resultCode')})")
-            return None
-    except requests.exceptions.Timeout:
-        logging.error(f"API call timed out after 30 seconds.")
-        logging.error(traceback.format_exc())
-        return None
-    except requests.exceptions.RequestException as e:
-        logging.error(f"API call failed: {e}")
-        logging.error(traceback.format_exc())
-        return None
-    except ValueError as e: # JSON 디코딩 오류 처리
-        logging.error(f"Error decoding JSON response from API: {e}")
-        logging.error(traceback.format_exc())
-        return None
+    except (requests.RequestException, ValueError) as error:
+        raise ApiError(redact_secret(f"API call failed: {type(error).__name__}: {error}", api_key)) from None
+    return parse_api_response(data)
 
-def decode_service_key(encoded_key):
-    # 실제 환경에서는 URL 디코딩이 필요할 수 있으나, .env에 이미 디코딩된 키를 저장하는 것을 권장
-    # from urllib.parse import unquote
-    # return unquote(encoded_key)
-    return encoded_key # .env에 정상적인 키가 있다고 가정
 
-def main():
-    logging.info("Starting api_to_db.py script.")
-    if not supabase:
-        logging.error("Supabase client not initialized. Exiting script.")
-        return
+def existing_select_columns() -> str:
+    columns = ["desertionno"] + [db_column(key) for key in METADATA_KEYS]
+    for slot in (1, 2):   # 되돌리기용으로 슬롯의 상태·오류·시각 칸의 옛 값도 읽는다(벡터 칸은 뺀다)
+        columns += [bf.SLOTS[slot]["status"], bf.SLOTS[slot]["error"], bf.SLOTS[slot]["created"]]
+    columns += ["api_data_retrieved_at", "db_updated_at"]
+    return ",".join(dict.fromkeys(columns))
 
-    if not clip_model or not clip_processor:
-        logging.error("CLIP model/processor not loaded. Exiting script.")
-        return
 
-    if not siglip2_service:
-        logging.error("SigLIP 2 service not loaded. Exiting script.")
-        return
+def fetch_existing(client, desertion_nos: list[str]) -> dict[str, dict]:
+    found: dict[str, dict] = {}
+    for start in range(0, len(desertion_nos), EXISTING_CHUNK):
+        chunk = desertion_nos[start:start + EXISTING_CHUNK]
+        rows = client.table(TARGET_TABLE_NAME).select(existing_select_columns()).in_("desertionno", chunk).execute().data or []
+        for row in rows:
+            found[row["desertionno"]] = row
+    return found
 
-    if not PUBLIC_API_SERVICE_KEY:
-        logging.error("Public API Service Key is missing. Exiting script.")
-        return
 
-    # 테스트 실행에서는 최근 API 1페이지에서 5개만 가져옵니다.
-    animals = fetch_recent_animals(PUBLIC_API_SERVICE_KEY)
-    
-    if animals:
-        logging.info(f"Fetched {len(animals)} animals from the API.")
-        saved_count = 0
-        processed_count = 0
-        skipped_due_to_error_count = 0
+def count_table_rows(client) -> int:
+    response = client.table(TARGET_TABLE_NAME).select("desertionno", count="exact").limit(1).execute()
+    return int(response.count or 0)
 
-        for animal_api_data in animals:
-            logging.info(f"--- Processing animal with desertionNo (from API): {animal_api_data.get('desertionNo')} ---")
-            processed_animal = process_animal_data(animal_api_data)
-            processed_count += 1
-            
-            if processed_animal:
-                # desertion_no를 기준으로 DB에 저장 시도
-                if save_to_supabase(processed_animal):
-                    # save_to_supabase가 True를 반환하면 저장 성공 또는 이미 존재하여 건너뛴 경우
-                    # 실제 저장된 경우만 카운트하려면 save_to_supabase의 반환값을 더 세분화해야 함
-                    # 여기서는 Supabase 저장 시도 자체가 성공(또는 건너뛰기)한 경우로 간주
-                    logging.info(f"Successfully handled (saved or skipped) data for desertion_no: {processed_animal.get('desertion_no')}")
-                    # saved_count는 실제로 insert된 경우만 카운트하도록 save_to_supabase 수정 필요.
-                    # 현재는 True면 그냥 넘어감. 실제 저장 여부는 save_to_supabase 로그로 확인.
-                else:
-                    logging.error(f"Failed to save data for desertion_no: {processed_animal.get('desertion_no')}")
-                    skipped_due_to_error_count += 1
-            else:
-                logging.warning(f"Processing failed for animal with desertionNo (from API): {animal_api_data.get('desertionNo')}. Skipping save.")
-                skipped_due_to_error_count += 1
-        
-        # 실제 저장된 카운트는 Supabase 로그나 DB 확인으로, 여기서는 시도/성공/실패/건너뛴 개수 요약
-        logging.info(f"--- Summary ---")
-        logging.info(f"Total items received from API: {len(animals)}")
-        logging.info(f"Items attempted for processing: {processed_count}")
-        # save_to_supabase가 True를 반환한 경우 (신규 저장 또는 중복으로 인한 건너뛰기)
-        # 실제 INSERT된 개수를 알려면 save_to_supabase의 반환값 수정 필요
-        # logging.info(f"Items successfully saved or skipped (already exists) in Supabase: {saved_count}")
-        logging.info(f"Items skipped due to processing/saving errors: {skipped_due_to_error_count}")
 
+def embed_slots(session, service, targets: list[dict], guard) -> tuple[dict[int, dict], dict, bool]:
+    """사진 목록의 벡터를 만든다. (슬롯별 갱신 값, 결과, 차단 의심으로 멈춰야 하는지)를 돌려준다.
+    성공은 성공 값, 영구 실패는 실패 값을 slot_updates에 넣고, 일시 오류·차단은 넣지 않는다."""
+    slot_updates: dict[int, dict] = {}
+    outcomes: dict = {}
+    for target in targets:
+        slot = target["slot"]
+        try:
+            vector = bf.embed_from_url(session, service, target["url"])
+            slot_updates[slot] = bf.build_success_update(slot, vector, datetime.datetime.now(datetime.timezone.utc).isoformat())
+            outcomes[slot] = "completed"
+        except Exception as error:
+            outcome = bf.classify_exception(error)
+            outcomes[slot] = outcome
+            if outcome == bf.FAILED:
+                values = bf.build_failure_update(slot, bf.error_text(error))
+                if target["url_changed"]:
+                    values[bf.SLOTS[slot]["vector"]] = None   # 주소가 바뀌었으니 옛 벡터는 새 사진과 맞지 않는다
+                slot_updates[slot] = values
+            outcomes[f"{slot}_error"] = bf.error_text(error)
+        if guard.record(outcomes[slot]):
+            return slot_updates, outcomes, True
+        time.sleep(bf.REQUEST_PAUSE_SECONDS)
+    return slot_updates, outcomes, False
+
+
+def run(args) -> int:
+    api_key = os.environ.get("PUBLIC_API_SERVICE_KEY")
+    if not api_key:
+        print("PUBLIC_API_SERVICE_KEY가 .env에 없습니다.")
+        return 1
+    client = bf.get_client()
+    num_rows = args.num_rows or get_public_api_num_rows()
+    mode = "쓰기(--apply)" if args.apply else "점검(사진·GPU·DB 쓰기 없음)"
+    print(f"모드: {mode} | 요청: numOfRows={num_rows}, pageNo={args.page}" + (f", 처음 {args.limit}개만" if args.limit else ""))
+
+    api_session = make_session()
+    try:
+        api_items, total_count = fetch_page(api_session, api_key, num_rows, args.page)
+    except ApiError as error:
+        print(str(error))
+        return 1
+    mapped_all = dedupe_items([map_api_item(item) for item in api_items])
+    print(f"API 응답: 항목 {len(api_items)}개(중복 제거 후 {len(mapped_all)}개), 전체 {total_count}개")
+    first_last = [item.get("desertion_no") for item in mapped_all[:2] + mapped_all[-2:]]
+    print("API 순서 확인(앞 2개·뒤 2개 desertionNo):", first_last)
+    print("공고 시작일 범위:", key_range([item.get("notice_sdt") for item in mapped_all]),
+          "| 발견일 범위:", key_range([item.get("happen_dt") for item in mapped_all]))
+
+    ids_all = [item["desertion_no"] for item in mapped_all if item.get("desertion_no")]
+    existing = fetch_existing(client, ids_all)
+    db_total = count_table_rows(client)
+    selected = mapped_all[:args.limit] if args.limit else mapped_all
+    plans = [plan_item(item, existing.get(item.get("desertion_no"))) for item in selected]
+    summary = {action: sum(1 for plan in plans if plan["action"] == action)
+               for action in ("insert", "refresh", "skip_no_photo", "skip_invalid")}
+    refresh_embed = sum(1 for plan in plans if plan["action"] == "refresh" and plan["embed"])
+    photos = sum(len(plan["embed"]) for plan in plans)
+    not_in_list = db_total - len(existing)
+    print(f"계획(대상 {len(selected)}개): 새 행 {summary['insert']}, 이미 있음 {summary['refresh']} "
+          f"(그중 사진 다시 계산 필요 {refresh_embed}), 사진 없음 건너뜀 {summary['skip_no_photo']}, 번호 없음 {summary['skip_invalid']}")
+    print(f"받아야 할 사진 {photos}장 | DB 전체 {db_total}행 중 이번 목록에 있는 행 {len(existing)}개, 없는 행 {not_in_list}개(건드리지 않음)")
+
+    log = {"mode": mode, "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+           "request": {"num_rows": num_rows, "page": args.page, "limit": args.limit},
+           "api_items": len(api_items), "api_total": total_count, "db_total_before": db_total,
+           "plan_summary": summary, "photos_planned": photos, "events": []}
+    counts = {"inserted": 0, "refreshed": 0, "skipped": 0, "photo1_failed": 0, "photo1_retry": 0, "db_errors": 0, "unchanged_skipped_race": 0}
+    state = {"stopped": False, "finished": False}
+    log_path = Path(args.log)
+
+    def write_log():
+        log["counts"] = counts
+        log["stopped"] = state["stopped"]
+        log["finished"] = state["finished"]
+        log["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+
+    write_log()
+    if args.apply and plans:
+        service = None
+        if photos:   # 사진을 받을 일이 없으면(메타데이터만 갱신) GPU 모델을 올리지 않는다
+            from siglip2_service import get_siglip2_service
+
+            service = get_siglip2_service()
+        photo_session = make_session()
+        guard, db_error_streak = bf.BlockedGuard(), 0
+        try:
+            for index, (item, plan) in enumerate(zip(selected, plans), start=1):
+                desertion_no = item.get("desertion_no")
+                event = {"desertionno": desertion_no, "action": plan["action"], "slots": {}}
+                if plan["action"] not in ("insert", "refresh"):
+                    counts["skipped"] += 1
+                    event["outcome"] = plan["action"]
+                    log["events"].append(event)
+                    continue
+                slot_updates, outcomes, stop = embed_slots(photo_session, service, plan["embed"], guard)
+                event["slots"] = dict(outcomes)
+                now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                try:
+                    if plan["action"] == "insert":
+                        if outcomes.get(1) != "completed":
+                            counts["photo1_failed" if outcomes.get(1) == bf.FAILED else "photo1_retry"] += 1
+                            event["outcome"] = "not_saved_photo1_" + str(outcomes.get(1))
+                        else:
+                            row = build_insert_row(item, slot_updates, now_iso)
+                            client.table(TARGET_TABLE_NAME).insert(row).execute()
+                            counts["inserted"] += 1
+                            event["outcome"] = "inserted"
+                    else:
+                        old = existing[desertion_no]
+                        hold = held_photo_slots(plan["embed"], slot_updates)
+                        update = build_existing_update(item, slot_updates, now_iso, hold)
+                        event["before"] = before_values(old, update)
+                        if hold:
+                            event["photo_url_held_slots"] = sorted(hold)
+                        client.table(TARGET_TABLE_NAME).update(update).eq("desertionno", desertion_no).execute()
+                        counts["refreshed"] += 1
+                        event["outcome"] = "refreshed"
+                    db_error_streak = 0
+                except Exception as error:
+                    code = getattr(error, "code", None)
+                    if plan["action"] == "insert" and code == UNIQUE_VIOLATION:
+                        counts["unchanged_skipped_race"] += 1
+                        event["outcome"] = "already_inserted_by_other"
+                    else:
+                        counts["db_errors"] += 1
+                        db_error_streak += 1
+                        event["outcome"] = "db_error"
+                        event["error"] = f"{type(error).__name__}: {str(error)[:300]}"
+                        if db_error_streak >= DB_ERROR_STREAK_LIMIT:
+                            print(f"DB 오류가 연속 {DB_ERROR_STREAK_LIMIT}번 나와 멈춥니다.")
+                            state["stopped"] = True
+                log["events"].append(event)
+                if stop:
+                    print(f"403/429가 연속 {guard.limit}번 나와 멈춥니다. 차단을 우회하지 않습니다.")
+                    state["stopped"] = True
+                if index % LOG_EVERY == 0:
+                    write_log()
+                if state["stopped"]:
+                    break
+                if index % 25 == 0:
+                    print(f"  진행 {index}/{len(selected)}: {counts}")
+            state["finished"] = True
+        finally:
+            write_log()   # 끝났을 때뿐 아니라 Ctrl-C·예외로 끊겼을 때도 되돌리기 목록을 남긴다
     else:
-        logging.warning("No animals fetched from the API or an error occurred during fetch.")
-    
-    logging.info("api_to_db.py script finished.")
+        state["finished"] = True
+        write_log()
+
+    if args.apply:
+        print(f"결과: {counts}")
+    print(f"로그: {log_path}")
+    return 2 if state["stopped"] else 0
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="공공 API 유기동물 데이터를 SigLIP 2 벡터와 함께 저장")
+    parser.add_argument("--apply", action="store_true", help="사진을 받고 DB에 쓴다(없으면 점검 모드)")
+    parser.add_argument("--num-rows", type=int, default=None, metavar="N", help=f"한 쪽에서 받을 개수(1~{API_MAX_ROWS}, 기본 환경 변수 {PUBLIC_API_NUM_ROWS_ENV})")
+    parser.add_argument("--page", type=int, default=1, metavar="N", help="API 쪽 번호(기본 1)")
+    parser.add_argument("--limit", type=int, default=None, metavar="N", help="API 목록의 처음 N개 항목만 처리")
+    parser.add_argument("--log", default=str(Path(tempfile.gettempdir()) / f"api_to_db_{datetime.datetime.now():%Y%m%d_%H%M%S}.json"),
+                        help="처리 결과 JSON 경로(되돌리기 목록)")
+    args = parser.parse_args(argv)
+    if args.num_rows is not None and not 1 <= args.num_rows <= API_MAX_ROWS:
+        parser.error(f"--num-rows는 1~{API_MAX_ROWS}이어야 합니다")
+    if args.page < 1:
+        parser.error("--page는 1 이상이어야 합니다")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit는 1 이상이어야 합니다")
+    return args
+
+
+def main(argv=None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+    for noisy in ("httpx", "httpcore", "hpack"):   # DB 요청마다 긴 주소가 찍히는 것을 막는다
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    started = time.perf_counter()
+    atexit.register(lambda: logging.info("api_to_db.py total elapsed time: %.2f seconds", time.perf_counter() - started))
+    try:
+        return run(parse_args(argv))
+    except Exception as error:
+        key = os.environ.get("PUBLIC_API_SERVICE_KEY")
+        print(redact_secret(f"예상 밖 오류: {type(error).__name__}: {error}", key))
+        print(redact_secret(traceback.format_exc(), key))
+        return 1
+
 
 if __name__ == "__main__":
-    main()
-
-# Next steps:
-# 1. Implement process_animal_data(api_item) - DONE
-# 2. Implement save_to_supabase(animal_data_with_embedding) - DONE
-# 3. Implement the main execution logic to tie these functions together. - DONE
-# 4. Thoroughly test the script.
-# 5. Review field mappings in `process_animal_data` against `실제 API 응답 명세.md` if necessary.
+    sys.exit(main())
