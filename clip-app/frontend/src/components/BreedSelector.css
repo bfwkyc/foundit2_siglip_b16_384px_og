@@ -61,7 +61,7 @@
   background: none;
   border: none;
   padding: 0;
-  color: #1976d2;
+  color: #1565c0; /* 흰 바탕에서 대비 4.5:1 이상 */
   text-decoration: underline;
   cursor: pointer;
   font: inherit;
@@ -81,13 +81,13 @@
   padding: 1px 6px;
   border-radius: 8px;
   font-size: 11px;
-  background: #e8f1fb;
-  color: #1976d2;
+  background: #e3eefc;
+  color: #0d47a1; /* 'AI 추천' 표시: 작은 글자라 대비를 높였다(3.0:1 → 8:1 이상) */
 }
 
 .MuiChip-colorPrimary .breed-selector-tag {
-  background: rgba(255, 255, 255, 0.25);
-  color: inherit;
+  background: #ffffff;
+  color: #0d47a1;
 }
 
 .breed-selector-num {
@@ -126,4 +126,15 @@
   .breed-selector-skeleton {
     animation: none;
   }
+}
+
+/* 어두운 모드: 선택하지 않은 칩은 MUI 기본(밝은 회색 바탕 + 어두운 글자) 그대로라 어두운 바탕에서 읽히지 않았다(대비 1.2:1).
+   회색 채움 + 밝은 글자로 바꾼다(2026-11-07, 사용자가 시안 A 선택). 선택된 칩(파란색)은 그대로다. */
+.dark-mode .breed-selector .MuiChip-root:not(.MuiChip-colorPrimary) {
+  background-color: #3a424b;
+  color: #eef1f4;
+}
+
+.dark-mode .breed-selector .MuiChip-root:not(.MuiChip-colorPrimary):hover {
+  background-color: #4a545f;
 }
