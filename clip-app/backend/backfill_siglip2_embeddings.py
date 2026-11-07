@@ -220,11 +220,18 @@ def fetch_pending_rows(client) -> list[dict]:
 
 
 def download_image(session: requests.Session, url: str) -> Image.Image:
-    response = session.get(url, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
-    response.raise_for_status()
-    content = response.content
-    if len(content) > MAX_IMAGE_BYTES:
-        raise ValueError(f"image is too large: {len(content)} bytes")
+    response = session.get(url, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT), stream=True)
+    try:
+        response.raise_for_status()
+        chunks, size = [], 0
+        for chunk in response.iter_content(chunk_size=65536):   # 상한을 넘으면 다 받기 전에 멈춘다
+            size += len(chunk)
+            if size > MAX_IMAGE_BYTES:
+                raise ValueError(f"image is too large: more than {MAX_IMAGE_BYTES} bytes")
+            chunks.append(chunk)
+    finally:
+        response.close()
+    content = b"".join(chunks)
     with Image.open(BytesIO(content)) as image:
         return image.convert("RGB")
 
