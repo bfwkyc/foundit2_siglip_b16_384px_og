@@ -20,6 +20,7 @@ import re
 import threading
 
 from rpc_paging import DEFAULT_PAGE_SIZE, fetch_all_pages
+import public_filters as pf
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -500,8 +501,15 @@ class CLIPService:
         animal_type: Optional[str] = None,
         match_threshold: float = 0.1,
         match_count: int = 10000,
+        or_filters: Optional[List[str]] = None,
+        select_columns: Optional[List[str]] = None,
     ) -> Tuple[List[Dict], Dict]:
-        """Search the SigLIP 2 vector columns without changing the v1 path."""
+        """Search the SigLIP 2 vector columns without changing the v1 path.
+
+        or_filters: PostgREST `or` 조건 목록(public_filters.postgrest_filter_groups). DB가 RPC 결과를 거른다.
+        select_columns: 받을 칸 목록(public_filters.PUBLIC_SEARCH_RESULT_COLUMNS).
+        둘 다 없으면(기본값) 지금까지와 같은 요청이다(평가 도구 breed_eval_stage6 등이 이 경로를 쓴다).
+        """
         start_time = time.perf_counter()
 
         if not isinstance(query_embedding, list) or len(query_embedding) != 1152:
@@ -546,8 +554,13 @@ class CLIPService:
         def fetch_page(start: int, end: int):
             nonlocal pages_fetched
             pages_fetched += 1
+            builder = pf.apply_search_request_options(
+                self.supabase.rpc(rpc_function_name, params),
+                or_filters=or_filters,
+                select_columns=select_columns,
+            )
             return (
-                self.supabase.rpc(rpc_function_name, params)
+                builder
                 .order("similarity", desc=True)
                 .order("desertionno")
                 .range(start, end)

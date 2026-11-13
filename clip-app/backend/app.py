@@ -512,27 +512,39 @@ def search_public_animals():
     logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}")
 
     try:
+        # 종료된 동물과 공고 기간이 지난 동물은 검색 RPC 요청의 PostgREST 조건으로 DB가 먼저 거른다(2026-11-14).
+        # 값이 없는 행은 거르지 않는다. 환경 변수 PUBLIC_SEARCH_HIDE_ENDED·PUBLIC_SEARCH_HIDE_NOTICE_ENDED(기본 1)로 끈다.
+        # 화면과 서버가 쓰는 칸만 받는다(public_filters.PUBLIC_SEARCH_RESULT_COLUMNS). DB 함수는 바꾸지 않는다.
+        filter_settings = pf.read_filter_settings()
+        today = pf.korea_today()
+        db_filters = pf.postgrest_filter_groups(filter_settings, today)
+
         # SigLIP 2 전용 RPC를 호출하며 기존 SigLIP 1 검색 경로는 보존합니다.
         results, query_info = clip_service.search_public_api_by_embedding_siglip2(
             query_embedding=query_embedding,
             sido_code=sido_code,
             animal_type=animal_type, # animal_type 파라미터 전달
             match_threshold=match_threshold,
-            match_count=match_count
+            match_count=match_count,
+            or_filters=db_filters,
+            select_columns=list(pf.PUBLIC_SEARCH_RESULT_COLUMNS),
         )
 
-        # 종료된 동물과 공고 기간이 지난 동물을 거른다(우선순위 정렬 앞에서). DB 함수는 바꾸지 않는다.
-        # 값이 없는 행은 거르지 않는다. 환경 변수 PUBLIC_SEARCH_HIDE_ENDED·PUBLIC_SEARCH_HIDE_NOTICE_ENDED(기본 1)로 끈다.
-        filter_settings = pf.read_filter_settings()
-        results_before_filter = len(results)
+        # 두 번째 안전장치: DB 조건을 통과한 경계 값(앞 공백 낀 처리 상태 등)도 지금까지와 같은 뜻으로 거른다.
+        # 걸러진 행이 있으면 로그만 남긴다(응답에는 숨긴 개수를 넣지 않는다).
+        rows_from_db = len(results)
         results, hidden_counts = pf.filter_public_results(
-            results, filter_settings['hide_ended'], filter_settings['hide_notice_ended'], pf.korea_today()
+            results, filter_settings['hide_ended'], filter_settings['hide_notice_ended'], today
         )
+        if hidden_counts['hidden_ended'] or hidden_counts['hidden_notice_ended']:
+            logger.warning(
+                "Public search safety filter removed rows that passed the DB filter: "
+                "ended=%s notice_ended=%s rows_from_db=%s (check with public_data_format_check.py)",
+                hidden_counts['hidden_ended'], hidden_counts['hidden_notice_ended'], rows_from_db,
+            )
         query_info = {
             **query_info,
             'results_count': len(results),
-            'results_count_before_filter': results_before_filter,
-            **hidden_counts,
         }
 
         # 우선순위 묶음이 있으면 [그룹1(유사도순), 그룹2, 그룹3, 그 밖(유사도순)] 순서로 다시 정렬한다. 행은 빼거나 늘리지 않는다.

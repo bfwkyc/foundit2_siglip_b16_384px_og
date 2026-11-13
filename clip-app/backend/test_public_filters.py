@@ -81,6 +81,104 @@ check("1·true·빈 문자열·알 수 없는 값은 켬", all(
 check("둘 다 끌 수 있다", pf.read_filter_settings({"PUBLIC_SEARCH_HIDE_ENDED": "0", "PUBLIC_SEARCH_HIDE_NOTICE_ENDED": "0"})
       == {"hide_ended": False, "hide_notice_ended": False})
 
+# ---- PostgREST 조건 (2026-11-14)
+ON = {"hide_ended": True, "hide_notice_ended": True}
+check("둘 다 켬: 종료·기간 조건 2개, 오늘 날짜가 들어간다", pf.postgrest_filter_groups(ON, "20261114") == [
+    "processstate.is.null,processstate.not.like.종료*", "noticeedt.is.null,noticeedt.gte.20261114"])
+check("종료만 켬", pf.postgrest_filter_groups({"hide_ended": True, "hide_notice_ended": False}, "20261114") == [
+    "processstate.is.null,processstate.not.like.종료*"])
+check("기간만 켬", pf.postgrest_filter_groups({"hide_ended": False, "hide_notice_ended": True}, "20261114") == [
+    "noticeedt.is.null,noticeedt.gte.20261114"])
+check("둘 다 끔: 조건 없음", pf.postgrest_filter_groups({"hide_ended": False, "hide_notice_ended": False}, "20261114") == [])
+check("read_filter_settings 결과를 그대로 받는다(환경 변수로 끄기 유지)",
+      pf.postgrest_filter_groups(pf.read_filter_settings({"PUBLIC_SEARCH_HIDE_NOTICE_ENDED": "0"}), "20261114")
+      == ["processstate.is.null,processstate.not.like.종료*"])
+for label, bad_today in (("하이픈", "2026-11-14"), ("7자리", "2026111"), ("공백", " 20261114"), ("숫자형", 20261114),
+                         ("None", None), ("전각 숫자", "２０２６１１１４"), ("조건 주입", "20261114),or(a.eq.1")):
+    try:
+        pf.postgrest_filter_groups(ON, bad_today)
+        check(f"오늘 날짜가 8자리 숫자가 아니면 거부: {label}", False)
+    except ValueError:
+        check(f"오늘 날짜가 8자리 숫자가 아니면 거부: {label}", True)
+check("korea_today 결과는 그대로 받는다", len(pf.postgrest_filter_groups(ON, pf.korea_today())) == 2)
+
+
+def postgrest_keeps(row, groups):
+    """PostgREST가 두 조건을 해석하는 방식: NULL이면 남김, 아니면 문자열 그대로(공백을 지우지 않고) 비교."""
+    for group in groups:
+        if group.startswith("processstate."):
+            value = row.get("processstate")
+            if value is not None and value.startswith("종료"):
+                return False
+        elif group.startswith("noticeedt."):
+            today = group.rsplit(".", 1)[1]
+            value = row.get("noticeedt")
+            if value is not None and not value >= today:
+                return False
+    return True
+
+
+# 형식이 정상인 값(NULL, 앞뒤 공백 없는 처리 상태, 8자리 숫자 공고일)에서는 PostgREST 조건과 파이썬 거르기가 같다
+NORMAL_STATES = [None, "보호중", "공고중", "종료(반환)", "종료(입양)", "종료", "", "기타 종료"]
+NORMAL_DATES = [None, "20261113", "20261114", "20261115", "20200101", "99991231"]
+groups = pf.postgrest_filter_groups(ON, "20261114")
+same = all(
+    postgrest_keeps({"processstate": state, "noticeedt": date}, groups)
+    == bool(pf.filter_public_results([{"processstate": state, "noticeedt": date}], True, True, "20261114")[0])
+    for state in NORMAL_STATES for date in NORMAL_DATES)
+check("정상 형식 값 전부: PostgREST 조건과 파이썬 거르기가 같은 행을 남긴다", same)
+# 형식이 이상한 값에서는 갈라질 수 있다(public_data_format_check.py가 찾는 값)
+check("갈라지는 예: 앞 공백 '종료'는 PostgREST가 남기고 파이썬은 거른다",
+      postgrest_keeps({"processstate": " 종료(반환)"}, groups) and pf.is_ended({"processstate": " 종료(반환)"}))
+check("갈라지는 예: 빈 문자열 공고일은 PostgREST가 거르고 파이썬은 남긴다",
+      not postgrest_keeps({"noticeedt": ""}, groups) and not pf.is_notice_ended({"noticeedt": ""}, "20261114"))
+check("갈라지는 예: 앞 공백 미래 날짜는 PostgREST가 거르고 파이썬은 남긴다",
+      not postgrest_keeps({"noticeedt": " 20261120"}, groups) and not pf.is_notice_ended({"noticeedt": " 20261120"}, "20261114"))
+
+
+# ---- 받을 칸 목록
+cols = pf.PUBLIC_SEARCH_RESULT_COLUMNS
+check("받을 칸은 25칸, 중복 없음", len(cols) == 25 and len(set(cols)) == 25, len(cols))
+check("서버가 쓰는 칸이 들어 있다(kindcd·processstate·noticeedt·similarity·desertionno)",
+      {"kindcd", "processstate", "noticeedt", "similarity", "desertionno"} <= set(cols))
+FRONTEND_READS = {"desertionno", "similarity", "age", "colorcd", "kindnm", "sexcd", "specialmark", "upkindnm", "weight",
+                  "matched_image_url", "popfile1", "popfile2", "happendt", "happenplace", "neuteryn", "noticesdt",
+                  "noticeedt", "processstate", "carenm", "caretel", "careaddr"}
+check("프론트엔드가 읽는 칸이 모두 들어 있다", FRONTEND_READS <= set(cols), FRONTEND_READS - set(cols))
+check("빠지는 칸은 화면이 쓰지 않는 10칸", not ({"kindfullnm", "rfidcd", "careregno", "careownernm", "etcbigo", "updtm",
+                                            "api_data_retrieved_at", "db_created_at", "db_updated_at", "matched_image_slot"} & set(cols)))
+
+
+# ---- 빌더에 붙이기 (가짜 빌더)
+class FakeBuilder:
+    def __init__(self):
+        self.ops = []
+
+    def select(self, columns):
+        self.ops.append(("select", columns))
+        return self
+
+    def or_(self, group):
+        self.ops.append(("or", group))
+        return self
+
+
+builder = FakeBuilder()
+check("옵션이 없으면 빌더를 건드리지 않는다", pf.apply_search_request_options(builder) is builder and builder.ops == [])
+builder = FakeBuilder()
+pf.apply_search_request_options(builder, or_filters=[], select_columns=[])
+check("빈 목록도 건드리지 않는다", builder.ops == [])
+builder = FakeBuilder()
+pf.apply_search_request_options(builder, or_filters=["a.is.null,a.eq.1", "b.is.null"], select_columns=("x", "y"))
+check("칸은 쉼표로 한 번, 조건은 하나씩", builder.ops == [("select", "x,y"), ("or", "a.is.null,a.eq.1"), ("or", "b.is.null")], builder.ops)
+for label, kwargs in (("빈 칸 이름", {"select_columns": ["x", " "]}), ("문자열 아닌 칸", {"select_columns": ["x", 1]}),
+                      ("빈 조건", {"or_filters": [""]}), ("문자열 아닌 조건", {"or_filters": [None]})):
+    try:
+        pf.apply_search_request_options(FakeBuilder(), **kwargs)
+        check(f"잘못된 옵션 거부: {label}", False)
+    except ValueError:
+        check(f"잘못된 옵션 거부: {label}", True)
+
 print()
 if failures:
     print(f"실패 {len(failures)}개: {failures}")
