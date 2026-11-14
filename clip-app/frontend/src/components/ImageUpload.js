@@ -260,6 +260,14 @@ const ImageUpload = ({
           </div>
         ) : (
           <div className="upload-prompt">
+            {isPrimary && (
+              <>
+                <p className="upload-prompt-headline">정면 사진을 선택해주세요</p>
+                <p className="upload-prompt-reason">
+                  얼굴이 잘 보일수록 더 잘 찾아요
+                </p>
+              </>
+            )}
             <p>
               {isDisabled
                 ? "먼저 첫 번째 이미지를 추가하세요."
@@ -268,8 +276,7 @@ const ImageUpload = ({
             <small>
               {isPrimary ? (
                 <>
-                  최대 2장의 사진을 등록할 수 있습니다. 정면 사진을 첫 번째로
-                  선택해주세요.
+                  최대 2장의 사진을 등록할 수 있습니다.
                   <br />
                   PNG, JPG, JPEG 형식만 지원합니다.
                 </>
