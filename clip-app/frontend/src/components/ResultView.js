@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getResultDetails } from "../api";
 import { getPublicStatusDisplay } from "../publicStatus";
+import { formatFoundDateBadge } from "../foundDate";
 import "./ResultView.css";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -124,6 +125,12 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
   // 상태 글자 (백엔드가 보낸 public_status 코드 기준). 코드가 없으면(옛 백엔드) null이라 상태 줄을 그리지 않는다.
   const publicStatus = isPublicApiResult ? getPublicStatusDisplay(result) : null;
 
+  // 발견일(happendt) 표시. 없거나 읽을 수 없으면 null이라 그리지 않는다.
+  const foundDate = isPublicApiResult
+    ? formatFoundDateBadge(result.happendt)
+    : null;
+  const hasSimilarity = similarity !== undefined && similarity !== null;
+
   const imageContent = displayImageUrl ? (
     <img
       src={displayImageUrl}
@@ -163,13 +170,26 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
         ) : (
           imageContent
         )}
-        {isPublicApiResult &&
-          similarity !== undefined &&
-          similarity !== null && (
-            <div className="similarity-badge">
-              <span>{((similarity || 0) * 100).toFixed(1)}%</span>
-            </div>
-          )}
+        {isPublicApiResult && (foundDate || hasSimilarity) && (
+          // 사진 위 표시 줄: 왼쪽 위 발견일, 오른쪽 위 닮은 정도.
+          // 카드가 좁아 한 줄에 안 들어가면 발견일이 둘째 줄로 내려간다(겹치지 않게).
+          <div className="result-image-badges">
+            {foundDate && (
+              <span
+                className="found-date-badge"
+                data-found-date={foundDate.isoDate}
+              >
+                <span aria-hidden="true">{foundDate.text}</span>
+                <span className="visually-hidden">{foundDate.label}</span>
+              </span>
+            )}
+            {hasSimilarity && (
+              <div className="similarity-badge">
+                <span>{((similarity || 0) * 100).toFixed(1)}%</span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {isPublicApiResult ? (
@@ -513,7 +533,9 @@ const ResultView = ({ results, processingTime, searchType = "local" }) => {
       >
         {results.map((result, index) => (
           <ResultItem
-            key={index}
+            // 정렬·페이지가 바뀌면 다른 동물이 같은 자리에 온다. 예전 카드의 이미지 실패 표시
+            // (onError가 DOM에 직접 붙이는 글자)가 남지 않게 동물 번호를 키에 넣는다. 자리 번호는 겹침 방지용.
+            key={`${(result && (result.desertionno || result.id)) || "row"}-${index}`}
             result={result}
             onViewDetails={handleViewDetails}
             searchType={searchType}

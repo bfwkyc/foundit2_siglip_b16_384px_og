@@ -608,11 +608,44 @@ CSS만으로는 스크롤 위치에 따른 active 상태 동기화가 어려움.
   aspect-ratio: 1 / 1;
 }
 
-.public-results-grid .similarity-badge {
+/* 사진 위 표시 줄: 왼쪽 위 발견일, 오른쪽 위 닮은 정도(%).
+   두 표시를 한 줄에 두되, 카드가 좁아 둘이 한 줄에 안 들어가면 줄을 나눈다.
+   wrap-reverse라서 나뉠 때 닮은 정도가 위 오른쪽에 남고 발견일이 그 아래 왼쪽으로 내려간다.
+   (4열 카드의 가장 좁은 폭에서 "2025.11.08 발견"과 "%"가 함께 들어가지 않을 수 있다.)
+   누름은 아래 사진 링크로 가도록 표시 줄은 누름을 받지 않는다. */
+.public-results-grid .result-image-badges {
   position: absolute;
   top: 10px;
   right: 10px;
+  left: 10px;
   z-index: 1;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.public-results-grid .found-date-badge {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  color: #263238;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  /* 카드보다 길면(아주 좁은 카드) "발견" 앞에서 줄을 바꾼다. 한글 낱자 사이에서는 끊지 않는다. */
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.public-results-grid .similarity-badge {
+  margin-left: auto;
   padding: 5px 9px;
   border-radius: 999px;
   background-color: rgba(227, 242, 253, 0.95);
@@ -756,6 +789,64 @@ CSS만으로는 스크롤 위치에 따른 active 상태 동기화가 어려움.
   justify-content: center;
   width: 100%;
   height: 100%;
+}
+
+/* 공공 검색 결과 정렬 고르기: 정렬 [닮은 순 | 최근 발견 순]
+   고른 쪽은 앱 강조색(#1976d2)으로 채운다. 흰 바탕의 #1976d2 글자 대비는 4.6:1이다.
+   버튼이 자기 바탕·글자색을 모두 정해 어두운 화면에서도 같게 보인다. "정렬" 글자는 주변 글자색을 따른다. */
+.public-sort-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 16px;
+}
+
+.public-sort-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.public-sort-buttons {
+  display: inline-flex;
+}
+
+.public-sort-button {
+  position: relative;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid #1976d2;
+  background-color: #fff;
+  color: #1976d2;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.public-sort-button:first-child {
+  border-radius: 999px 0 0 999px;
+}
+
+.public-sort-button:last-child {
+  margin-left: -1px;
+  border-radius: 0 999px 999px 0;
+}
+
+.public-sort-button:hover {
+  background-color: #e3f2fd;
+}
+
+.public-sort-button[aria-pressed="true"] {
+  background-color: #1976d2;
+  color: #fff;
+}
+
+.public-sort-button:focus-visible {
+  z-index: 1;
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
 }
 
 /* 로컬 검색 결과의 기존 모바일 레이아웃 보존 */
