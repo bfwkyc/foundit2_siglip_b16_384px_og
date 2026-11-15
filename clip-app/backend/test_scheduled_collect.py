@@ -20,9 +20,10 @@ def _arg_value(argv, name):
 
 
 class FakePages:
-    """api_to_db.run 대신 쓴다. 쪽마다 (종료 코드, plan_summary, counts, stopped)를 정해 두고 가짜 JSON 로그를 쓴다."""
+    """api_to_db.run 대신 쓴다. 쪽마다 (종료 코드, api_items, plan_summary, counts, stopped)를 정해 두고 가짜 JSON 로그를 쓴다.
+    api_items를 정하지 않으면 꽉 찬 쪽(num_rows개)으로 본다."""
 
-    def __init__(self, pages: dict[int, dict], api_total: int | None = 10_000):
+    def __init__(self, pages: dict[int, dict], api_total: int | None = 1000):
         self.pages = pages
         self.api_total = api_total
         self.calls: list[list[str]] = []
@@ -32,8 +33,10 @@ class FakePages:
         page = int(_arg_value(argv, "--page"))
         spec = self.pages[page]
         if spec.get("write_log", True):
+            num_rows = int(_arg_value(argv, "--num-rows"))
             log = {
-                "request": {"num_rows": int(_arg_value(argv, "--num-rows")), "page": page, "limit": None},
+                "request": {"num_rows": num_rows, "page": page, "limit": None},
+                "api_items": spec.get("api_items", num_rows),
                 "api_total": self.api_total,
                 "plan_summary": {"insert": spec.get("insert", 0), "refresh": spec.get("refresh", 0),
                                  "skip_no_photo": 0, "skip_invalid": 0},
@@ -66,7 +69,8 @@ def _history(tmp_path):
         return list(csv.DictReader(file))
 
 
-def _run(tmp_path, pages, *extra, format_code=0, api_total=10_000):
+def _run(tmp_path, pages, *extra, format_code=0, api_total=1000):
+    """api_total 기본 1000: 1쪽(1,000마리)에서 목록이 끝난다. 여러 쪽을 시험할 때는 api_total을 늘린다."""
     fake_pages, fake_format = FakePages(pages, api_total), FakeFormat(format_code)
     code = sc.collect(_args(tmp_path, *extra), page_runner=fake_pages, format_runner=fake_format, now=lambda: FIXED_NOW)
     return code, fake_pages, fake_format
@@ -74,15 +78,19 @@ def _run(tmp_path, pages, *extra, format_code=0, api_total=10_000):
 
 # ---- 순수 함수
 def test_max_pages_validation():
-    assert sc.parse_args(["--log-dir", "x"]).max_pages == 3
+    assert sc.MAX_PAGES_LIMIT == 15
+    assert sc.parse_args(["--log-dir", "x"]).max_pages == 15
     assert sc.parse_args(["--log-dir", "x", "--max-pages", "1"]).max_pages == 1
-    for bad in ("0", "4", "-1", "10"):
+    assert sc.parse_args(["--log-dir", "x", "--max-pages", "15"]).max_pages == 15
+    for bad in ("0", "16", "-1", "100"):
         with pytest.raises(SystemExit):
             sc.parse_args(["--log-dir", "x", "--max-pages", bad])
     with pytest.raises(SystemExit):
         sc.parse_args([])   # --log-dir 필수
-    with pytest.raises(ValueError):
-        sc.check_max_pages(4)
+    for bad in (0, 16):
+        with pytest.raises(ValueError):
+            sc.check_max_pages(bad)
+    assert sc.check_max_pages(15) == 15
 
 
 def test_page_argv_check_mode_has_no_apply():
@@ -106,23 +114,35 @@ def test_final_exit(collect_exit, format_exit, expected):
     assert sc.final_exit(collect_exit, format_exit) == expected
 
 
-def _log(insert, refresh, stopped=False, total=10_000, num_rows=1000):
+def _log(items=1000, stopped=False, total=7124, num_rows=1000, insert=10, refresh=990):
     return {"plan_summary": {"insert": insert, "refresh": refresh}, "stopped": stopped, "api_total": total,
-            "request": {"num_rows": num_rows}}
+            "api_items": items, "request": {"num_rows": num_rows}}
 
 
 def test_decide_next_page():
-    assert sc.decide_next_page(0, _log(1000, 0), 1, 3) is True          # 전부 새 동물 → 빈틈
-    assert sc.decide_next_page(0, _log(170, 830), 1, 3) is False        # 이미 있는 동물이 있음
-    assert sc.decide_next_page(0, _log(0, 0), 1, 3) is False            # 새 동물 없음
-    assert sc.decide_next_page(0, _log(1000, 0), 3, 3) is False         # 최대 쪽
-    assert sc.decide_next_page(2, _log(1000, 0), 1, 3) is False         # 멈춤
-    assert sc.decide_next_page(1, _log(1000, 0), 1, 3) is False         # 오류
-    assert sc.decide_next_page(0, _log(1000, 0, stopped=True), 1, 3) is False
-    assert sc.decide_next_page(0, None, 1, 3) is False                  # 로그 없음
-    assert sc.decide_next_page(0, {"plan_summary": {}}, 1, 3) is False  # 계획 값 없음
-    assert sc.decide_next_page(0, _log(500, 0, total=1500), 2, 3) is False   # API 목록이 이 쪽에서 끝남
-    assert sc.decide_next_page(0, _log(500, 0, total=None), 2, 3) is True
+    assert sc.decide_next_page(0, _log(), 1, 15) is True                       # 목록이 남음(1000 < 7124)
+    assert sc.decide_next_page(0, _log(insert=0, refresh=1000), 1, 15) is True   # 새 동물이 없어도 끝까지 훑는다
+    assert sc.decide_next_page(0, _log(), 7, 15) is True                       # 7000 < 7124
+    assert sc.decide_next_page(0, _log(items=124), 8, 15) is False             # 마지막 쪽(항목 < num_rows)
+    assert sc.decide_next_page(0, _log(total=8000), 8, 15) is False            # 8 × 1000 ≥ 8000
+    assert sc.decide_next_page(0, _log(items=0), 9, 15) is False               # 빈 쪽
+    assert sc.decide_next_page(0, _log(), 15, 15) is False                     # 상한
+    assert sc.decide_next_page(2, _log(), 1, 15) is False                      # 멈춤
+    assert sc.decide_next_page(1, _log(), 1, 15) is False                      # 오류
+    assert sc.decide_next_page(0, _log(stopped=True), 1, 15) is False
+    assert sc.decide_next_page(0, None, 1, 15) is False                        # 로그 없음
+    assert sc.decide_next_page(0, {"plan_summary": {}}, 1, 15) is False        # api_items 없음 → 알 수 없으면 멈춤
+    assert sc.decide_next_page(0, _log(total=None), 2, 15) is True             # 전체 수가 없어도 꽉 찬 쪽이면 계속
+    assert sc.decide_next_page(0, {"api_items": 1000, "api_total": 5000}, 1, 15) is True   # num_rows 없으면 1000으로 본다
+
+
+def test_hit_max_pages():
+    assert sc.hit_max_pages(0, _log(total=20_000), 15, 15) is True
+    assert sc.hit_max_pages(0, _log(total=None), 15, 15) is True
+    assert sc.hit_max_pages(0, _log(items=124, total=20_000), 15, 15) is False   # 상한 쪽에서 목록도 끝남(항목 < num_rows)
+    assert sc.hit_max_pages(0, _log(total=15_000), 15, 15) is False             # 15 × 1000 ≥ 15000
+    assert sc.hit_max_pages(0, _log(), 3, 15) is False
+    assert sc.hit_max_pages(1, _log(), 15, 15) is False
 
 
 # ---- collect(가짜 수집 도구)
@@ -141,27 +161,86 @@ def test_normal_day_runs_one_page(tmp_path):
     assert row["started_at"].startswith("2026-11-16T04:30:00")
 
 
-def test_gap_fetches_next_page_then_stops_on_refresh(tmp_path):
-    code, pages, _ = _run(tmp_path, {1: {"insert": 1000, "inserted": 1000}, 2: {"insert": 300, "refresh": 700, "inserted": 300}})
+def _pages_called(fake_pages):
+    return [_arg_value(call, "--page") for call in fake_pages.calls]
+
+
+def test_full_sweep_continues_until_list_end_by_items(tmp_path, capsys):
+    # API 전체 7,124마리: 1~7쪽은 꽉 차고 8쪽은 124마리 → 8쪽에서 끝
+    pages = {p: {"refresh": 1000, "refreshed": 1000} for p in range(1, 8)}
+    pages[8] = {"api_items": 124, "insert": 24, "refresh": 100, "inserted": 24, "refreshed": 100}
+    code, fake, fmt = _run(tmp_path, pages, api_total=7124)
     assert code == 0
-    assert [_arg_value(call, "--page") for call in pages.calls] == ["1", "2"]
+    assert _pages_called(fake) == [str(p) for p in range(1, 9)]
+    assert all("--apply" in call and _arg_value(call, "--num-rows") == "1000" for call in fake.calls)
+    assert len(fmt.calls) == 1   # 형식 검사는 모든 쪽 뒤에 한 번
     row = _history(tmp_path)[0]
-    assert row["pages_run"] == "2" and row["inserted"] == "1300" and "gap_filled_2pages" in row["note"]
+    assert row["pages_run"] == "8" and row["refreshed"] == "7100" and row["inserted"] == "24"
+    assert row["note"] == "" and row["final_exit"] == "0"
+    assert "목록이 끝났습니다" in capsys.readouterr().out
 
 
-def test_gap_stops_at_max_pages(tmp_path):
-    all_new = {"insert": 1000, "inserted": 1000}
-    code, pages, _ = _run(tmp_path, {1: all_new, 2: all_new, 3: all_new, 4: all_new})
+def test_full_sweep_continues_even_without_new_animals(tmp_path):
+    # 1쪽에 새 동물이 없어도(예전 방식이면 멈췄다) 2쪽 이후의 늦게 올라온 동물을 받으러 간다
+    pages = {1: {"refresh": 1000}, 2: {"insert": 496, "refresh": 504, "inserted": 496}}
+    code, fake, _ = _run(tmp_path, pages, api_total=2000)
+    assert code == 0 and _pages_called(fake) == ["1", "2"]
+    assert _history(tmp_path)[0]["inserted"] == "496"
+
+
+def test_full_sweep_stops_at_list_end_by_api_total(tmp_path):
+    # 마지막 쪽이 꽉 찼어도 쪽 × num_rows ≥ api_total이면 더 부르지 않는다(3쪽은 정해 두지 않아 부르면 KeyError)
+    code, fake, _ = _run(tmp_path, {1: {}, 2: {}}, api_total=2000)
+    assert code == 0 and _pages_called(fake) == ["1", "2"]
+
+
+def test_full_sweep_stops_when_items_less_than_num_rows(tmp_path):
+    code, fake, _ = _run(tmp_path, {1: {}, 2: {"api_items": 999}}, api_total=None)
+    assert code == 0 and _pages_called(fake) == ["1", "2"]
+
+
+def test_full_sweep_stops_on_empty_page(tmp_path):
+    code, fake, _ = _run(tmp_path, {1: {}, 2: {"api_items": 0}}, api_total=None)
+    assert code == 0 and _pages_called(fake) == ["1", "2"]
+    assert _history(tmp_path)[0]["pages_run"] == "2"
+
+
+@pytest.mark.parametrize("bad_page, expected_exit, expected_note", [
+    ({"code": 1}, 1, "p2_exit1"),
+    ({"code": 2, "stopped": True}, 2, "p2_exit2"),
+    ({"code": 1, "write_log": False}, 1, "p2_log_missing"),
+    ({"code": 0, "write_log": False}, 0, "p2_log_missing"),
+    ({"code": 0, "stopped": True}, 0, ""),
+])
+def test_full_sweep_stops_on_error_stop_or_missing_log(tmp_path, bad_page, expected_exit, expected_note):
+    code, fake, fmt = _run(tmp_path, {1: {}, 2: bad_page, 3: {}}, api_total=5000)
+    assert code == expected_exit
+    assert _pages_called(fake) == ["1", "2"]   # 2쪽에서 멈추고 3쪽은 부르지 않는다
+    assert len(fmt.calls) == 1
+    row = _history(tmp_path)[0]
+    assert row["pages_run"] == "2" and expected_note in row["note"] and "max_pages_reached" not in row["note"]
+
+
+def test_full_sweep_stops_at_cap_15(tmp_path, capsys):
+    pages = {p: {"refresh": 1000, "refreshed": 1000} for p in range(1, 17)}
+    code, fake, _ = _run(tmp_path, pages, api_total=100_000)
     assert code == 0
-    assert [_arg_value(call, "--page") for call in pages.calls] == ["1", "2", "3"]
+    assert _pages_called(fake) == [str(p) for p in range(1, 16)]
     row = _history(tmp_path)[0]
-    assert row["pages_run"] == "3" and row["inserted"] == "3000" and "gap_max_pages_reached" in row["note"]
+    assert row["pages_run"] == "15" and row["refreshed"] == "15000" and "max_pages_reached" in row["note"]
+    assert "경고" in capsys.readouterr().out
 
 
-def test_gap_respects_smaller_max_pages(tmp_path):
-    all_new = {"insert": 1000, "inserted": 1000}
-    _, pages, _ = _run(tmp_path, {1: all_new, 2: all_new}, "--max-pages", "1")
-    assert len(pages.calls) == 1
+def test_cap_not_reported_when_list_ends_on_last_allowed_page(tmp_path):
+    code, fake, _ = _run(tmp_path, {1: {}, 2: {"api_items": 500}}, "--max-pages", "2", api_total=1500)
+    assert code == 0 and _pages_called(fake) == ["1", "2"]
+    assert "max_pages_reached" not in _history(tmp_path)[0]["note"]
+
+
+def test_smaller_max_pages_is_respected(tmp_path):
+    code, fake, _ = _run(tmp_path, {1: {}, 2: {}}, "--max-pages", "1", api_total=5000)
+    assert code == 0 and _pages_called(fake) == ["1"]
+    assert "max_pages_reached" in _history(tmp_path)[0]["note"]
 
 
 def test_stopped_page_stops_and_returns_2(tmp_path):
@@ -192,9 +271,10 @@ def test_format_issues_do_not_fail_but_format_error_does(tmp_path):
 
 
 def test_check_mode_does_not_pass_apply(tmp_path):
-    code, pages, _ = _run(tmp_path, {1: {"insert": 1000}, 2: {"insert": 5, "refresh": 995}}, "--check")
+    code, pages, _ = _run(tmp_path, {1: {"insert": 1000}, 2: {"insert": 5, "refresh": 995}, 3: {"api_items": 10}},
+                          "--check", api_total=2010)
     assert code == 0
-    assert len(pages.calls) == 2 and all("--apply" not in call for call in pages.calls)
+    assert len(pages.calls) == 3 and all("--apply" not in call for call in pages.calls)
     assert _history(tmp_path)[0]["mode"] == "check"
 
 

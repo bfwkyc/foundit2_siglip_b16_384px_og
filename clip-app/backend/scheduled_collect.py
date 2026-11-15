@@ -13,17 +13,29 @@ Windows 작업 스케줄러가 하루 1번(04:30) run_collect.ps1 → wsl -d Ubu
   건너뛰고 collect_history.csv에 note=skipped_locked 한 줄을 남긴 뒤 종료 코드 0으로 끝낸다.
   손으로 api_to_db.py를 돌릴 때도 겹치지 않게 하려면 같은 잠금으로 감싼다:
       flock -n /tmp/foundit2_collect.lock .venv/bin/python api_to_db.py --apply ...
-- 쪽: 1쪽부터 받는다(한 쪽 1,000마리, --num-rows 1000을 직접 넘겨 .env 값에 따라 달라지지 않게 한다).
-  빈틈 메우기: 그 쪽의 종료 코드가 0이고, 목록에 DB에 이미 있는 동물이 하나도 없고(plan_summary.refresh == 0),
-  새 동물이 있으면(plan_summary.insert > 0) PC가 며칠 꺼져 있었다고 보고 다음 쪽도 받는다. 그 밖에는 멈춘다.
-  어떤 경우에도 3쪽을 넘게 받지 않는다(--max-pages 1~3, 기본 3).
+- 쪽: 목록 끝까지 모두 받는다(매일 전체 훑기, 2026-11-15 사용자 승인). 1쪽부터 한 쪽 1,000마리씩
+  (--num-rows 1000을 직접 넘겨 .env 값에 따라 달라지지 않게 한다) 받고, 아래를 모두 만족하면 다음 쪽으로 간다.
+    · 그 쪽의 종료 코드가 0이고, 처리 결과 JSON이 있고, stopped가 false다.
+    · 목록이 아직 끝나지 않았다. 끝난 것으로 보는 때: 쪽 번호 × num_rows ≥ api_total,
+      또는 받은 항목 수(api_items)가 num_rows보다 적거나 0, 또는 api_items 값을 읽을 수 없을 때(알 수 없으면 멈춘다).
+  오류·멈춤이 나면 그 쪽에서 멈춘다.
+  까닭: 공공 API 목록은 발견일(happenDt) 순으로 보이고 보호소가 공고를 늦게 올리므로, 늦게 올라온 동물은
+  2쪽 이후에 들어가 1쪽만 받으면 끝내 모이지 않는다(2026-11-15 2쪽 점검에서 새 동물 496마리).
+  하루 호출 한도는 기능마다 10,000번(사용자 포털 화면)이고 전체 훑기는 목록 호출 약 8번이다(API 전체 약 7,124마리).
+  안전 상한: 한 번에 15쪽을 넘게 받지 않는다(--max-pages 1~15, 기본 15). 목록이 끝나기 전에 상한에 닿으면
+  경고를 출력하고 CSV note에 max_pages_reached를 남긴다.
+  목록을 훑는 동안 새 공고가 올라와 쪽 경계가 밀리면 몇 마리가 두 쪽에 겹치거나(두 번째는 기존 행 고치기가 된다)
+  빠질 수 있다. 빠진 동물은 다음 날 훑기에서 모인다. [추론]
+- 걸리는 시간 [추론]: DB에 있는 약 7,000행이 쪽마다 메타데이터 고치기(행마다 DB 호출 1번)를 받고, 새 동물은 사진을
+  받아 임베딩을 계산하므로 대략 10~20분. 작업 스케줄러의 실행 시간 한도(1시간) 안이다.
 - 쪽마다 처리 결과 JSON(되돌리기 목록)을 <log-dir>/<시작시각>_p<쪽>.json에 남긴다(api_to_db.py --log).
 - 받은 뒤 public_data_format_check.py(읽기 전용)를 돌려 <log-dir>/<시작시각>_format.json에 남긴다.
   쪽에서 오류·멈춤이 나도 형식 검사는 DB를 읽기만 하므로 그대로 돌린다.
 - 한 번 돌 때마다 <log-dir>/collect_history.csv에 요약 한 줄을 붙인다(없으면 머리글과 함께 만든다).
 
-승인 범위(기획 §5): 공공 표에 새 행 넣기와 받은 목록에 있는 기존 행 고치기만 한다(api_to_db.py 규칙 그대로).
-행을 지우지 않고, 사용자 표·DB 함수·스키마를 바꾸지 않고, 3쪽을 넘게 받지 않고, 403·429 차단을 우회하지 않는다.
+승인 범위(기획 참고 문서/261114_공공데이터_정기수집_기획.md §5, 2026-11-15 "목록 끝까지, 안전 상한 15쪽, 행 지우기 없음"):
+공공 표에 새 행 넣기와 받은 목록에 있는 기존 행 고치기만 한다(api_to_db.py 규칙 그대로).
+행을 지우지 않고, 사용자 표·DB 함수·스키마를 바꾸지 않고, 15쪽을 넘게 받지 않고, 403·429 차단을 우회하지 않는다.
 공공 API 키와 .env 값은 출력하지 않는다.
 
 종료 코드
@@ -44,7 +56,7 @@ import time
 import traceback
 from pathlib import Path
 
-MAX_PAGES_LIMIT = 3             # 승인 범위(기획 §5): 한 번에 최대 3쪽
+MAX_PAGES_LIMIT = 15            # 승인 범위(기획 §5, 2026-11-15): 목록 끝까지, 안전 상한 15쪽
 DEFAULT_LOCK = "/tmp/foundit2_collect.lock"
 NUM_ROWS = 1000                 # 한 쪽에서 받을 개수(api_to_db.API_MAX_ROWS와 같다)
 HISTORY_NAME = "collect_history.csv"
@@ -59,7 +71,7 @@ COUNT_KEYS = ("inserted", "refreshed", "photo1_failed", "db_errors")
 # 순수 함수 (DB·GPU·네트워크 없음, test_scheduled_collect.py가 시험한다)
 # ----------------------------------------------------------------------------------------------
 def check_max_pages(value: int) -> int:
-    """--max-pages는 1~3만 허용한다(3쪽을 넘게 받지 않는다)."""
+    """--max-pages는 1~15만 허용한다(안전 상한 15쪽을 넘게 받지 않는다)."""
     if not 1 <= value <= MAX_PAGES_LIMIT:
         raise ValueError(f"--max-pages는 1~{MAX_PAGES_LIMIT}이어야 합니다: {value}")
     return value
@@ -71,20 +83,35 @@ def page_argv(page: int, log_path: str, apply: bool, num_rows: int = NUM_ROWS) -
     return argv + ["--num-rows", str(num_rows), "--page", str(page), "--log", log_path]
 
 
+def page_ok(code: int, page_log: dict | None) -> bool:
+    """이 쪽이 정상으로 끝났는지: 종료 코드 0, 처리 결과 JSON 있음, stopped가 false."""
+    return code == 0 and isinstance(page_log, dict) and not page_log.get("stopped")
+
+
+def list_ended(page_log: dict | None, page: int) -> bool:
+    """API 목록이 이 쪽에서 끝났는지. 끝을 알 수 없으면(로그·api_items 없음) True로 보아 멈춘다."""
+    if not isinstance(page_log, dict):
+        return True
+    items = page_log.get("api_items")
+    if not isinstance(items, int) or isinstance(items, bool):
+        return True
+    num_rows = (page_log.get("request") or {}).get("num_rows")
+    if not isinstance(num_rows, int) or num_rows <= 0:
+        num_rows = NUM_ROWS
+    if items == 0 or items < num_rows:
+        return True
+    total = page_log.get("api_total")
+    return isinstance(total, int) and page * num_rows >= total
+
+
 def decide_next_page(code: int, page_log: dict | None, page: int, max_pages: int) -> bool:
-    """다음 쪽을 받을지. 이 쪽이 정상(0)이고 목록 전체가 새 동물이었을 때(빈틈)만, 그리고 max_pages 안에서만 True."""
-    if page >= max_pages or code != 0 or not isinstance(page_log, dict) or page_log.get("stopped"):
-        return False
-    summary = page_log.get("plan_summary") or {}
-    refresh, insert = summary.get("refresh"), summary.get("insert")
-    if not isinstance(refresh, int) or not isinstance(insert, int):
-        return False
-    if refresh != 0 or insert <= 0:
-        return False
-    total, num_rows = page_log.get("api_total"), (page_log.get("request") or {}).get("num_rows")
-    if isinstance(total, int) and isinstance(num_rows, int) and page * num_rows >= total:
-        return False   # API 목록이 이 쪽에서 끝났다
-    return True
+    """다음 쪽을 받을지. 이 쪽이 정상이고, 목록이 끝나지 않았고, max_pages 안일 때만 True."""
+    return page < max_pages and page_ok(code, page_log) and not list_ended(page_log, page)
+
+
+def hit_max_pages(code: int, page_log: dict | None, page: int, max_pages: int) -> bool:
+    """목록이 끝나기 전에 상한(max_pages)에 닿았는지(정상 쪽인데 상한 때문에만 멈춘 때)."""
+    return page >= max_pages and page_ok(code, page_log) and not list_ended(page_log, page)
 
 
 def worst_code(codes: list[int]) -> int:
@@ -125,7 +152,7 @@ def sum_counts(page_logs: list[dict | None]) -> dict:
     return totals
 
 
-def build_notes(codes: list[int], page_logs: list[dict | None], format_exit: int | None, gap_capped: bool) -> list[str]:
+def build_notes(codes: list[int], page_logs: list[dict | None], format_exit: int | None, max_pages_reached: bool) -> list[str]:
     """CSV note 칸에 넣을 짧은 표시들(';'로 잇는다)."""
     notes = []
     for page, (code, page_log) in enumerate(zip(codes, page_logs), start=1):
@@ -133,10 +160,8 @@ def build_notes(codes: list[int], page_logs: list[dict | None], format_exit: int
             notes.append(f"p{page}_exit{code}")
         if page_log is None:
             notes.append(f"p{page}_log_missing")
-    if len(codes) > 1:
-        notes.append(f"gap_filled_{len(codes)}pages")
-    if gap_capped:
-        notes.append("gap_max_pages_reached")   # 마지막 쪽도 전부 새 동물이었다(빈틈이 더 있을 수 있다)
+    if max_pages_reached:
+        notes.append("max_pages_reached")   # 목록이 끝나기 전에 안전 상한에 닿았다(못 받은 쪽이 있다)
     if format_exit == 1:
         notes.append("format_issues")
     elif format_exit == 2:
@@ -264,7 +289,7 @@ def collect(args, page_runner=default_page_runner, format_runner=default_format_
         print(f"정기 수집 시작 {started_at} | 모드: {'apply' if apply else 'check'} | 최대 {args.max_pages}쪽 | 로그: {log_dir}")
         codes: list[int] = []
         page_logs: list[dict | None] = []
-        gap_capped = False
+        max_pages_reached = False
         for page in range(1, args.max_pages + 1):
             page_log_path = log_dir / f"{stamp}_p{page}.json"
             print(f"--- {page}쪽 ---")
@@ -272,18 +297,24 @@ def collect(args, page_runner=default_page_runner, format_runner=default_format_
             page_log = read_page_log(page_log_path)
             codes.append(code)
             page_logs.append(page_log)
-            summary = (page_log or {}).get("plan_summary")
-            print(f"{page}쪽 종료 코드 {code} | 계획 {summary} | 결과 {(page_log or {}).get('counts')}")
-            if not decide_next_page(code, page_log, page, args.max_pages):
-                if page == args.max_pages and decide_next_page(code, page_log, page, args.max_pages + 1):
-                    gap_capped = True
-                    print(f"{page}쪽도 전부 새 동물이지만 최대 {args.max_pages}쪽이라 멈춥니다.")
-                break
-            print(f"{page}쪽 목록이 전부 새 동물이라(빈틈) 다음 쪽도 받습니다.")
+            info = page_log or {}
+            print(f"{page}쪽 종료 코드 {code} | 항목 {info.get('api_items')}/전체 {info.get('api_total')} | "
+                  f"계획 {info.get('plan_summary')} | 결과 {info.get('counts')}")
+            if decide_next_page(code, page_log, page, args.max_pages):
+                print(f"{page}쪽 정상, 목록이 남아 다음 쪽을 받습니다.")
+                continue
+            if hit_max_pages(code, page_log, page, args.max_pages):
+                max_pages_reached = True
+                print(f"경고: 목록이 끝나지 않았지만 안전 상한 {args.max_pages}쪽에 닿아 멈춥니다. 못 받은 쪽이 있습니다.")
+            elif page_ok(code, page_log):
+                print(f"{page}쪽에서 목록이 끝났습니다(받은 쪽 {page}개).")
+            else:
+                print(f"{page}쪽에서 오류·멈춤·로그 없음으로 멈춥니다.")
+            break
 
         print("--- 형식 검사(읽기 전용) ---")
         format_exit = format_runner(["--json", str(log_dir / f"{stamp}_format.json")])
-        notes = build_notes(codes, page_logs, format_exit, gap_capped)
+        notes = build_notes(codes, page_logs, format_exit, max_pages_reached)
         row = build_csv_row(started_at, time.monotonic() - clock, apply, codes, page_logs, format_exit, notes)
         append_history(history, row)
         print(f"요약: {row}")
@@ -294,11 +325,11 @@ def collect(args, page_runner=default_page_runner, format_runner=default_format_
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="공공 보호동물 데이터 정기 수집(api_to_db.py 래퍼, 최대 3쪽)")
+    parser = argparse.ArgumentParser(description="공공 보호동물 데이터 정기 수집(api_to_db.py 래퍼, 목록 끝까지, 상한 15쪽)")
     parser.add_argument("--log-dir", required=True, help="처리 결과 JSON·collect_history.csv를 둘 폴더(Linux 경로)")
     parser.add_argument("--check", action="store_true", help="점검 모드(api_to_db.py를 --apply 없이 부른다, DB 쓰기 없음)")
     parser.add_argument("--max-pages", type=int, default=MAX_PAGES_LIMIT, metavar="N",
-                        help=f"빈틈 메우기로 받을 최대 쪽 수(1~{MAX_PAGES_LIMIT}, 기본 {MAX_PAGES_LIMIT})")
+                        help=f"한 번에 받을 최대 쪽 수(안전 상한, 1~{MAX_PAGES_LIMIT}, 기본 {MAX_PAGES_LIMIT})")
     parser.add_argument("--lock", default=DEFAULT_LOCK, help=f"잠금 파일(기본 {DEFAULT_LOCK})")
     args = parser.parse_args(argv)
     try:
