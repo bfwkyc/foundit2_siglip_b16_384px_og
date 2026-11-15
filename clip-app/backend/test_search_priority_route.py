@@ -31,15 +31,28 @@ rows_to_return = FAKE_ROWS
 db_mode = "emulate"
 ENDED_GROUP = "processstate.is.null,processstate.not.like.종료*"
 NOTICE_GROUP_PREFIX = "noticeedt.is.null,noticeedt.gte."
+HIDDEN_GROUP = 'processstate.is.null,processstate.not.in.("종료(반환)")'  # 2026-11-15 기본 조건(값은 큰따옴표)
+HIDDEN_GROUP_PREFIX = "processstate.is.null,processstate.not.in.("
+
+
+def quoted_values(group):
+    """`...not.in.("a","b")`의 값 목록. 값마다 큰따옴표가 없으면 실패한다(PostgREST는 따옴표 없는 괄호 값을 오류 없이 무시한다)."""
+    parts = group[len(HIDDEN_GROUP_PREFIX):-1].split(",")
+    if not group.endswith(")") or not all(len(p) >= 2 and p[0] == p[-1] == '"' for p in parts):
+        raise AssertionError("따옴표 없는 not.in 값: " + group)
+    return [p[1:-1] for p in parts]
 
 
 def emulate_db_filter(rows, or_filters):
-    """PostgREST가 두 조건을 해석하는 방식을 흉내 낸다: NULL이면 남김, 아니면 문자열 그대로(공백을 지우지 않고) 비교."""
+    """PostgREST가 조건을 해석하는 방식을 흉내 낸다: NULL이면 남김, 아니면 문자열 그대로(공백을 지우지 않고) 비교."""
     kept = []
     for row in rows:
         keep = True
         for group in or_filters or []:
-            if group == ENDED_GROUP:
+            if group.startswith(HIDDEN_GROUP_PREFIX):
+                value = row.get("processstate")
+                keep = keep and (value is None or str(value) not in quoted_values(group))
+            elif group == ENDED_GROUP:
                 value = row.get("processstate")
                 keep = keep and (value is None or not str(value).startswith("종료"))
             elif group.startswith(NOTICE_GROUP_PREFIX):
@@ -87,6 +100,9 @@ code, body = post({"embedding": EMB, "animal_type": "개", "match_count": 50})
 check("breed_codes 없음: 200, 입력 순서 그대로", code == 200 and ids(body) == ORIGINAL, (code, body))
 check("breed_codes 없음: 클라이언트 match_count를 그대로 쓴다", calls[0]["match_count"] == 50, calls[0]["match_count"])
 check("breed_codes 없음: query_info 표시", body["query_info"]["breed_priority_applied"] is False and body["query_info"]["breed_priority_counts"] == [])
+check("처리 상태 칸이 없는 행도 public_status가 붙는다(unknown), 다른 칸은 그대로",
+      all(row.get("public_status") == "unknown" for row in body["results"])
+      and [{k: v for k, v in row.items() if k != "public_status"} for row in body["results"]] == FAKE_ROWS, body["results"][:1])
 code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": []})
 check("빈 목록: 우선순위 없음", code == 200 and ids(body) == ORIGINAL and body["query_info"]["breed_priority_applied"] is False)
 code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": None})
@@ -99,6 +115,7 @@ check("우선순위: 말티즈 → 믹스 → 푸들 → 그 밖, 그룹 안 유
 check("우선순위: 행을 빼거나 늘리지 않는다", sorted(ids(body)) == ORIGINAL)
 check("우선순위: 검색 함수에 match_count 10000을 쓴다(클라이언트 20은 무시)", calls[0]["match_count"] == backend.PUBLIC_SEARCH_MAX_MATCH_COUNT == 10000, calls[0]["match_count"])
 check("우선순위: query_info 표시", body["query_info"]["breed_priority_applied"] is True and body["query_info"]["breed_priority_counts"] == [2, 2, 1], body["query_info"])
+check("우선순위: 정렬 뒤에도 행마다 public_status", all("public_status" in row for row in body["results"]))
 text = json.dumps(body["query_info"], ensure_ascii=False)
 check("query_info에 묶음 이름·점수가 없다", "DOG_" not in text and "score" not in text.lower() and "group" not in text.lower(), text)
 
@@ -133,19 +150,88 @@ code, body = post({"embedding": EMB, "animal_type": "고양이", "breed_codes": 
 check("고양이 검색 + 고양이 품종 코드: 200", code == 200 and body["query_info"]["breed_priority_applied"] is True, (code, body))
 
 # 7. 결과가 1,000행을 넘어도(쪽 단위로 받은 뒤) 우선순위 정렬이 행을 잃지 않는다
-rows_to_return = [{"desertionno": f"x{i:05d}", "kindcd": kind("DOG_MALTESE") if i % 3 == 0 else kind("DOG_MIXED"), "similarity": 1 - i / 10000, "upkindnm": "개"}
-                  for i in range(1200)]
-code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE"]})
+#    (보낼 행 수를 2000으로 올려 전체를 받아 본다. 기본 1000행 자르기는 7-1에서 본다.)
+import os
+
+MAX_ENV = "PUBLIC_SEARCH_MAX_RESULTS"
+os.environ.pop(MAX_ENV, None)  # .env에 값이 있어도 이 시험은 기본값에서 시작한다
+BIG_ROWS = [{"desertionno": f"x{i:05d}", "kindcd": kind("DOG_MALTESE") if i % 3 == 0 else kind("DOG_MIXED"), "similarity": 1 - i / 10000, "upkindnm": "개"}
+            for i in range(1200)]
+BIG_IDS = [r["desertionno"] for r in BIG_ROWS]
+rows_to_return = BIG_ROWS
 maltese_expected = sum(1 for i in range(1200) if i % 3 == 0)
-check("1200행도 행을 잃지 않고 말티즈가 앞에 온다",
-      code == 200 and len(body["results"]) == 1200 and len({r["desertionno"] for r in body["results"]}) == 1200
-      and body["query_info"]["breed_priority_counts"] == [maltese_expected]
-      and all(r["kindcd"] == kind("DOG_MALTESE") for r in body["results"][:maltese_expected]),
-      body["query_info"])
+try:
+    os.environ[MAX_ENV] = "2000"
+    code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE"]})
+    check("1200행도 행을 잃지 않고 말티즈가 앞에 온다(보낼 행 수 2000)",
+          code == 200 and len(body["results"]) == 1200 and len({r["desertionno"] for r in body["results"]}) == 1200
+          and body["query_info"]["breed_priority_counts"] == [maltese_expected]
+          and all(r["kindcd"] == kind("DOG_MALTESE") for r in body["results"][:maltese_expected]),
+          body["query_info"])
+    check("보낼 행 수보다 적으면 자르지 않는다: 전체 = 보낸 개수, results_truncated 거짓",
+          body["query_info"]["results_count"] == 1200 and body["query_info"]["returned_count"] == 1200
+          and body["query_info"]["results_truncated"] is False, body["query_info"])
+
+    # 7-1. 기본값(1000): 우선순위 정렬과 상태 코드를 붙인 뒤 앞 1000행만 보낸다(기획 5절 (c), 2026-11-15)
+    os.environ.pop(MAX_ENV, None)
+    code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE"]})
+    info = body["query_info"]
+    sent = ids(body)
+    expected_order = [r["desertionno"] for r in BIG_ROWS if r["kindcd"] == kind("DOG_MALTESE")] + \
+                     [r["desertionno"] for r in BIG_ROWS if r["kindcd"] != kind("DOG_MALTESE")]
+    check("기본값: 1200행 중 앞 1000행만 보낸다", code == 200 and len(sent) == 1000 and sent == expected_order[:1000], (code, len(sent)))
+    check("기본값: results_count는 자르기 전 전체(1200), returned_count 1000, results_truncated 참",
+          info["results_count"] == 1200 and info["returned_count"] == 1000 and info["results_truncated"] is True, info)
+    check("기본값: 품종 묶음 개수는 전체 목록 기준", info["breed_priority_counts"] == [maltese_expected], info)
+    beyond = [f"x{i:05d}" for i in range(1000, 1200) if i % 3 == 0]  # 유사도로는 1000등 밖인 말티즈 행
+    check("유사도 1000등 밖의 말티즈 행도 우선순위 덕분에 보낸 1000행 안에 있다",
+          beyond and all(x in sent for x in beyond) and sent.index(beyond[-1]) < maltese_expected, beyond[:3])
+    check("자른 뒤에도 보낸 행마다 public_status", all("public_status" in row for row in body["results"]))
+    check("query_info 새 키는 returned_count·results_truncated뿐(묶음 이름·점수 없음)",
+          "DOG_" not in json.dumps(info, ensure_ascii=False) and "score" not in json.dumps(info).lower(), info)
+
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("우선순위 없이도 유사도 앞 1000행만, 전체 1200",
+          code == 200 and ids(body) == BIG_IDS[:1000] and body["query_info"]["results_count"] == 1200
+          and body["query_info"]["returned_count"] == 1000 and body["query_info"]["results_truncated"] is True,
+          body["query_info"])
+
+    for label, value in (("빈 값", ""), ("공백", "  "), ("0", "0")):
+        os.environ[MAX_ENV] = value
+        code, body = post({"embedding": EMB, "animal_type": "개"})
+        check(f"{label} → 기본 1000", code == 200 and len(body["results"]) == 1000 and body["query_info"]["returned_count"] == 1000,
+              (code, body.get("query_info") if isinstance(body, dict) else body))
+
+    os.environ[MAX_ENV] = " 5 "
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("보낼 행 수 5: 앞 5행, 전체 1200", code == 200 and ids(body) == BIG_IDS[:5] and body["query_info"]["results_count"] == 1200
+          and body["query_info"]["returned_count"] == 5 and body["query_info"]["results_truncated"] is True, body["query_info"])
+    os.environ[MAX_ENV] = "1200"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("행 수와 보낼 행 수가 같으면 자르지 않음", code == 200 and len(body["results"]) == 1200
+          and body["query_info"]["results_truncated"] is False, body["query_info"])
+
+    for label, value in (("숫자 아님", "abc"), ("음수", "-1"), ("소수", "1.5"), ("상한 초과", "100001"), ("밑줄", "1_000"),
+                         ("전각 숫자", "１０００")):
+        os.environ[MAX_ENV] = value
+        code, body = post({"embedding": EMB, "animal_type": "개"})
+        check(f"보낼 행 수 설정 오류 500, 검색 안 함: {label}", code == 500 and not calls and isinstance(body, dict)
+              and "error" in body and value not in body["error"], (code, body, len(calls)))
+    os.environ[MAX_ENV] = "100000"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("상한 100000은 허용", code == 200 and len(body["results"]) == 1200)
+finally:
+    os.environ.pop(MAX_ENV, None)
 rows_to_return = FAKE_ROWS
 
-# 8. 종료된 동물·공고 기간이 지난 동물 거르기 (2026-11-07, 2026-11-14 DB 조건으로 옮김)
+code, body = post({"embedding": EMB, "animal_type": "개"})
+check("행이 적으면(6행) 자르지 않음: 전체 6 = 보낸 6, results_truncated 거짓",
+      ids(body) == ORIGINAL and body["query_info"]["results_count"] == 6 and body["query_info"]["returned_count"] == 6
+      and body["query_info"]["results_truncated"] is False, body["query_info"])
+
+# 8. 숨기기 규칙 (2026-11-07, 2026-11-14 DB 조건으로 옮김, 2026-11-15 기본은 `종료(반환)`만 숨김 + 상태 코드)
 #    DB(가짜)가 먼저 거르고, 파이썬 거르기는 두 번째 안전장치로 남는다. query_info에는 숨긴 개수를 넣지 않는다.
+import datetime as dt
 import logging
 import os
 
@@ -164,86 +250,153 @@ class WarningCapture(logging.Handler):
 
 warning_capture = WarningCapture()
 backend.logger.addHandler(warning_capture)
-REMOVED_INFO_KEYS = ("results_count_before_filter", "hidden_ended", "hidden_notice_ended")
+REMOVED_INFO_KEYS = ("results_count_before_filter", "hidden_ended", "hidden_notice_ended", "hidden_state")
 no_removed_keys = lambda info: not any(key in info for key in REMOVED_INFO_KEYS)
+statuses = lambda body: [row["public_status"] for row in body["results"]]
+FILTER_ENV = ("PUBLIC_SEARCH_HIDE_ENDED", "PUBLIC_SEARCH_HIDE_NOTICE_ENDED", "PUBLIC_SEARCH_HIDDEN_STATES", "PUBLIC_SEARCH_STALE_DAYS")
+FRESH = dt.datetime.now(dt.timezone.utc).isoformat()  # 지금 확인한 행(stale 아님)
+OLD = "2026-09-26T03:00:00+00:00"                      # 9월에 마지막으로 확인한 행
 
 FILTER_ROWS = [
-    {"desertionno": "f1", "kindcd": kind("DOG_MIXED"), "similarity": 0.95, "upkindnm": "개", "processstate": "보호중", "noticeedt": "99991231"},       # 남음
-    {"desertionno": "f2", "kindcd": kind("DOG_MIXED"), "similarity": 0.90, "upkindnm": "개", "processstate": "종료(반환)", "noticeedt": "99991231"},    # 종료
-    {"desertionno": "f3", "kindcd": kind("DOG_MIXED"), "similarity": 0.85, "upkindnm": "개", "processstate": "보호중", "noticeedt": "20200101"},       # 기간 지남
-    {"desertionno": "f4", "kindcd": kind("DOG_MIXED"), "similarity": 0.80, "upkindnm": "개", "processstate": "종료(자연사)", "noticeedt": "20200101"},  # 종료 + 기간 지남
-    {"desertionno": "f5", "kindcd": kind("DOG_MALTESE"), "similarity": 0.70, "upkindnm": "개", "processstate": "보호중", "noticeedt": None},          # 값 없음 → 남음
-    {"desertionno": "f6", "kindcd": kind("DOG_MALTESE"), "similarity": 0.60, "upkindnm": "개", "processstate": None, "noticeedt": "bad"},            # 남음
+    {"desertionno": "f1", "kindcd": kind("DOG_MIXED"), "similarity": 0.95, "upkindnm": "개", "processstate": "보호중", "noticeedt": "99991231", "api_data_retrieved_at": FRESH},       # 보호중
+    {"desertionno": "f2", "kindcd": kind("DOG_MIXED"), "similarity": 0.90, "upkindnm": "개", "processstate": "종료(반환)", "noticeedt": "99991231", "api_data_retrieved_at": FRESH},    # 반환 → 숨김
+    {"desertionno": "f3", "kindcd": kind("DOG_MIXED"), "similarity": 0.85, "upkindnm": "개", "processstate": "보호중", "noticeedt": "20200101", "api_data_retrieved_at": FRESH},       # 보호중 · 공고 끝남
+    {"desertionno": "f4", "kindcd": kind("DOG_MIXED"), "similarity": 0.80, "upkindnm": "개", "processstate": "종료(자연사)", "noticeedt": "20200101", "api_data_retrieved_at": FRESH},  # 자연사
+    {"desertionno": "f5", "kindcd": kind("DOG_MALTESE"), "similarity": 0.70, "upkindnm": "개", "processstate": "보호중", "noticeedt": None, "api_data_retrieved_at": FRESH},          # 값 없음 → 보호중
+    {"desertionno": "f6", "kindcd": kind("DOG_MALTESE"), "similarity": 0.60, "upkindnm": "개", "processstate": None, "noticeedt": "bad"},                                           # 상태 없음
+    {"desertionno": "f7", "kindcd": kind("DOG_MALTESE"), "similarity": 0.58, "upkindnm": "개", "processstate": "보호중", "noticeedt": "20260930", "api_data_retrieved_at": OLD},       # 오래된 행 → stale
+    {"desertionno": "f8", "kindcd": kind("DOG_MIXED"), "similarity": 0.57, "upkindnm": "개", "processstate": "종료(입양)", "noticeedt": "20200101", "api_data_retrieved_at": OLD},     # 입양
 ]
+ALL_IDS = [r["desertionno"] for r in FILTER_ROWS]
 rows_to_return = FILTER_ROWS
-for name in ("PUBLIC_SEARCH_HIDE_ENDED", "PUBLIC_SEARCH_HIDE_NOTICE_ENDED"):
+for name in FILTER_ENV:
     os.environ.pop(name, None)
 try:
     warning_capture.messages.clear()
     code, body = post({"embedding": EMB, "animal_type": "개"})
     info = body["query_info"]
     today = pf.korea_today()
-    check("거르기 기본값: 검색 함수에 DB 조건 2개(종료·기간, 오늘 날짜)를 넘긴다",
-          calls[0]["or_filters"] == [ENDED_GROUP, NOTICE_GROUP_PREFIX + today], calls[0].get("or_filters"))
-    check("받을 칸 목록(25칸)을 넘긴다",
-          calls[0]["select_columns"] == list(pf.PUBLIC_SEARCH_RESULT_COLUMNS) and len(calls[0]["select_columns"]) == 25,
-          calls[0].get("select_columns"))
-    check("거르기 기본값: 종료·기간 지난 행이 빠지고 값이 없는 행은 남는다", code == 200 and ids(body) == ["f1", "f5", "f6"], ids(body))
-    check("거르기 기본값: query_info는 남은 개수만, 숨긴 개수·거르기 전 개수는 없다",
-          info["results_count"] == 3 and no_removed_keys(info), info)
+    check("새 기본값: 검색 함수에 DB 조건 하나(반환 숨김, 값은 큰따옴표)를 넘긴다",
+          calls[0]["or_filters"] == [HIDDEN_GROUP], calls[0].get("or_filters"))
+    check("받을 칸 목록(26칸, api_data_retrieved_at 포함)을 넘긴다",
+          calls[0]["select_columns"] == list(pf.PUBLIC_SEARCH_RESULT_COLUMNS) and len(calls[0]["select_columns"]) == 26
+          and "api_data_retrieved_at" in calls[0]["select_columns"], calls[0].get("select_columns"))
+    check("새 기본값: 반환만 빠지고 끝난 동물·공고 끝난 동물은 유사도순 그대로 남는다",
+          code == 200 and ids(body) == ["f1", "f3", "f4", "f5", "f6", "f7", "f8"], ids(body))
+    check("새 기본값: 행마다 상태 코드", statuses(body) == [
+        "protecting", "protecting_notice_ended", "died", "protecting", "unknown", "stale", "adopted"], statuses(body))
+    check("새 기본값: query_info는 남은 개수만, 숨긴 개수·거르기 전 개수는 없다",
+          info["results_count"] == 7 and no_removed_keys(info), info)
     check("DB가 다 걸렀으면 안전장치 경고 로그가 없다", warning_capture.messages == [], warning_capture.messages)
-    check("거르기 기본값: 행 내용은 그대로", body["results"][0] == FILTER_ROWS[0])
+    check("행 내용은 그대로이고 public_status만 더한다", body["results"][0] == {**FILTER_ROWS[0], "public_status": "protecting"}
+          and all("public_status" not in row for row in FILTER_ROWS), body["results"][0])
+    check("public_status는 응답에만 있고 검색 함수에 칸으로 요청하지 않는다", "public_status" not in calls[0]["select_columns"])
 
     code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE"]})
-    check("거른 뒤 품종 우선순위 정렬(말티즈 먼저)과 묶음 개수", code == 200 and ids(body) == ["f5", "f6", "f1"]
-          and body["query_info"]["breed_priority_counts"] == [2], (ids(body), body["query_info"]))
+    check("거른 뒤 품종 우선순위 정렬(말티즈 먼저)과 묶음 개수, 상태 코드는 행을 따라간다",
+          code == 200 and ids(body) == ["f5", "f6", "f7", "f1", "f3", "f4", "f8"]
+          and statuses(body) == ["protecting", "unknown", "stale", "protecting", "protecting_notice_ended", "died", "adopted"]
+          and body["query_info"]["breed_priority_counts"] == [3], (ids(body), statuses(body), body["query_info"]))
     check("품종 우선순위 검색에도 DB 조건과 칸 목록을 넘긴다",
-          calls[0]["or_filters"] == [ENDED_GROUP, NOTICE_GROUP_PREFIX + today]
-          and calls[0]["select_columns"] == list(pf.PUBLIC_SEARCH_RESULT_COLUMNS))
+          calls[0]["or_filters"] == [HIDDEN_GROUP] and calls[0]["select_columns"] == list(pf.PUBLIC_SEARCH_RESULT_COLUMNS))
 
-    # 경계 값 두 개:
-    # - b1(앞 공백 낀 '종료'): DB 조건(not.like.종료*)은 통과하고 파이썬 안전장치가 거른다 → 경고 로그.
-    # - b2(뒤 공백 낀 지난 날짜 "20200101 "): DB 조건(글자 비교 "20200101 " < 오늘)이 이미 거르므로 안전장치까지 오지 않는다.
-    # 안전장치가 실제로 일하는 예는 종료 방향(b1)뿐이다. 공고일 쪽은 앞·뒤 공백, 빈 문자열 모두 글자 비교에서
-    # 오늘보다 작아 DB가 먼저 거르거나(파이썬은 남김: 반대 방향 차이) 같게 판정해, "DB 통과 + 파이썬이 거름" 경우가 없다.
+    # 경계 값(새 기본값):
+    # - b1(앞 공백 낀 '종료(반환)'): DB 조건(not.in, 정확히 비교)은 통과하고 파이썬 안전장치(공백 지움)가 거른다 → 경고 로그.
+    # - b2(뒤 공백 낀 지난 날짜): 새 기본값은 공고일로 거르지 않으므로 남고, 상태는 공백을 지워 '공고 끝남'으로 본다.
     B1 = {"desertionno": "b1", "kindcd": kind("DOG_MIXED"), "similarity": 0.55, "upkindnm": "개", "processstate": " 종료(반환)", "noticeedt": "99991231"}
     B2 = {"desertionno": "b2", "kindcd": kind("DOG_MIXED"), "similarity": 0.50, "upkindnm": "개", "processstate": "보호중", "noticeedt": "20200101 "}
-    check("b2(뒤 공백 낀 지난 날짜)는 DB 조건이 거른다(안전장치까지 오지 않음)",
-          emulate_db_filter([B2], [ENDED_GROUP, NOTICE_GROUP_PREFIX + today]) == [])
-    check("b1(앞 공백 '종료')은 DB 조건을 통과한다",
-          emulate_db_filter([B1], [ENDED_GROUP, NOTICE_GROUP_PREFIX + today]) == [B1])
+    check("b1(앞 공백 '종료(반환)')은 DB 조건을 통과한다", emulate_db_filter([B1], [HIDDEN_GROUP]) == [B1])
     rows_to_return = FILTER_ROWS + [B1, B2]
     warning_capture.messages.clear()
     code, body = post({"embedding": EMB, "animal_type": "개"})
-    check("경계 값: 가짜 DB가 앞 공백 '종료'를 통과시켜도 안전장치가 거른다", code == 200 and ids(body) == ["f1", "f5", "f6"], ids(body))
-    check("경계 값: 안전장치가 걸렀으면 경고 로그 1건(종료 1)", len(warning_capture.messages) == 1
-          and "ended=1 notice_ended=0" in warning_capture.messages[0], warning_capture.messages)
-    check("경계 값: query_info에 숨긴 개수가 없다", body["query_info"]["results_count"] == 3 and no_removed_keys(body["query_info"]), body["query_info"])
+    check("경계 값: 가짜 DB가 앞 공백 '종료(반환)'을 통과시켜도 안전장치가 거른다",
+          code == 200 and ids(body) == ["f1", "f3", "f4", "f5", "f6", "f7", "f8", "b2"], ids(body))
+    check("경계 값: 안전장치가 걸렀으면 경고 로그 1건(숨길 상태 1)", len(warning_capture.messages) == 1
+          and "ended=0 state=1 notice_ended=0" in warning_capture.messages[0], warning_capture.messages)
+    check("경계 값: 뒤 공백 낀 지난 공고일은 공고 끝남", body["results"][-1]["public_status"] == "protecting_notice_ended")
+    check("경계 값: query_info에 숨긴 개수가 없다", body["query_info"]["results_count"] == 8 and no_removed_keys(body["query_info"]), body["query_info"])
 
-    # DB가 조건을 무시해도(옛 DB 동작) 결과는 같다
+    # DB가 조건을 무시해도 결과는 같다
     rows_to_return = FILTER_ROWS
     db_mode = "ignore"
     warning_capture.messages.clear()
     code, body = post({"embedding": EMB, "animal_type": "개"})
-    check("DB가 거르지 않아도 안전장치로 같은 결과", ids(body) == ["f1", "f5", "f6"], ids(body))
-    check("DB가 거르지 않으면 경고(종료 2, 기간 1)", len(warning_capture.messages) == 1
-          and "ended=2 notice_ended=1 rows_from_db=6" in warning_capture.messages[0], warning_capture.messages)
+    check("DB가 거르지 않아도 안전장치로 같은 결과", ids(body) == ["f1", "f3", "f4", "f5", "f6", "f7", "f8"], ids(body))
+    check("DB가 거르지 않으면 경고(숨길 상태 1)", len(warning_capture.messages) == 1
+          and "ended=0 state=1 notice_ended=0 rows_from_db=8" in warning_capture.messages[0], warning_capture.messages)
     db_mode = "emulate"
 
+    # 옛 스위치 둘 다 1 → 옛 동작(종료 전부·공고 기간 지남 숨김)과 같은 행. 숨길 목록 조건은 합집합으로 같이 간다.
+    os.environ["PUBLIC_SEARCH_HIDE_ENDED"] = "1"
+    os.environ["PUBLIC_SEARCH_HIDE_NOTICE_ENDED"] = "1"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("옛 스위치 둘 다 1: DB 조건 세 개(숨길 상태·종료·기간, 오늘 날짜)",
+          calls[0]["or_filters"] == [HIDDEN_GROUP, ENDED_GROUP, NOTICE_GROUP_PREFIX + today], calls[0].get("or_filters"))
+    check("옛 스위치 둘 다 1: 옛 결과(보호중이고 공고 남은 행·값 없는 행만)", code == 200 and ids(body) == ["f1", "f5", "f6"]
+          and statuses(body) == ["protecting", "protecting", "unknown"] and body["query_info"]["results_count"] == 3, ids(body))
+    rows_to_return = FILTER_ROWS + [B1]
+    db_mode = "ignore"
+    warning_capture.messages.clear()
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("옛 스위치 둘 다 1 + DB가 거르지 않음: 안전장치로 같은 결과, 한 행은 한 번만(종료가 먼저)",
+          ids(body) == ["f1", "f5", "f6"] and len(warning_capture.messages) == 1
+          and "ended=4 state=0 notice_ended=2 rows_from_db=9" in warning_capture.messages[0], (ids(body), warning_capture.messages))
+    db_mode = "emulate"
+    rows_to_return = FILTER_ROWS
+    os.environ["PUBLIC_SEARCH_HIDDEN_STATES"] = ""
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("옛 스위치 둘 다 1 + 빈 숨길 목록: 2026-11-14와 똑같은 DB 조건 두 개, 같은 결과",
+          calls[0]["or_filters"] == [ENDED_GROUP, NOTICE_GROUP_PREFIX + today] and ids(body) == ["f1", "f5", "f6"],
+          (calls[0].get("or_filters"), ids(body)))
+    os.environ.pop("PUBLIC_SEARCH_HIDDEN_STATES")
+    os.environ["PUBLIC_SEARCH_HIDE_ENDED"] = "0"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("공고 기간 스위치만 1: 반환 + 기간 지남 숨김(합집합)", calls[0]["or_filters"] == [HIDDEN_GROUP, NOTICE_GROUP_PREFIX + today]
+          and ids(body) == ["f1", "f5", "f6"], (calls[0].get("or_filters"), ids(body)))
     os.environ["PUBLIC_SEARCH_HIDE_NOTICE_ENDED"] = "0"
+    os.environ["PUBLIC_SEARCH_HIDE_ENDED"] = "1"
     code, body = post({"embedding": EMB, "animal_type": "개"})
-    check("공고 기간 기준만 끄면 DB 조건은 종료 하나, 종료만 빠진다", ids(body) == ["f1", "f3", "f5", "f6"]
-          and calls[0]["or_filters"] == [ENDED_GROUP] and body["query_info"]["results_count"] == 4,
-          (ids(body), calls[0].get("or_filters"), body["query_info"]))
+    check("종료 스위치만 1: 종료 전부 숨김, 공고 끝난 보호중·오래된 행은 남는다",
+          calls[0]["or_filters"] == [HIDDEN_GROUP, ENDED_GROUP] and ids(body) == ["f1", "f3", "f5", "f6", "f7"], (calls[0].get("or_filters"), ids(body)))
+    for name in FILTER_ENV:
+        os.environ.pop(name, None)
 
-    os.environ["PUBLIC_SEARCH_HIDE_ENDED"] = "off"
+    os.environ["PUBLIC_SEARCH_HIDDEN_STATES"] = ""
     code, body = post({"embedding": EMB, "animal_type": "개"})
-    check("둘 다 끄면 DB 조건 없음, 그대로(순서도)", ids(body) == [r["desertionno"] for r in FILTER_ROWS]
-          and calls[0]["or_filters"] == [] and body["query_info"]["results_count"] == 6
-          and no_removed_keys(body["query_info"]), (ids(body), calls[0].get("or_filters"), body["query_info"]))
-    check("둘 다 꺼도 받을 칸 목록은 넘긴다", calls[0]["select_columns"] == list(pf.PUBLIC_SEARCH_RESULT_COLUMNS))
+    check("숨길 목록이 비면 DB 조건 없음, 그대로(순서도), 반환 행은 returned",
+          ids(body) == ALL_IDS and calls[0]["or_filters"] == [] and body["query_info"]["results_count"] == 8
+          and body["results"][1]["public_status"] == "returned" and no_removed_keys(body["query_info"]),
+          (ids(body), calls[0].get("or_filters"), body["query_info"]))
+    check("조건이 없어도 받을 칸 목록은 넘긴다", calls[0]["select_columns"] == list(pf.PUBLIC_SEARCH_RESULT_COLUMNS))
+
+    os.environ["PUBLIC_SEARCH_HIDDEN_STATES"] = " 종료(반환) , 종료(자연사) "
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("숨길 값 두 개: 조건 하나에 두 값 모두 큰따옴표, 두 상태가 빠진다",
+          calls[0]["or_filters"] == ['processstate.is.null,processstate.not.in.("종료(반환)","종료(자연사)")']
+          and ids(body) == ["f1", "f3", "f5", "f6", "f7", "f8"], (calls[0].get("or_filters"), ids(body)))
+
+    # 설정 오류 → 검색하지 않고 500 (임계값 규칙과 같음). 응답에 설정 값을 넣지 않는다.
+    for label, name, value in (("숨길 값에 큰따옴표", "PUBLIC_SEARCH_HIDDEN_STATES", '종료"(반환)'),
+                               ("숨길 값에 역슬래시", "PUBLIC_SEARCH_HIDDEN_STATES", "종료\\(반환)"),
+                               ("숨길 값에 제어 문자", "PUBLIC_SEARCH_HIDDEN_STATES", "종\x01료"),
+                               ("오래된 행 일수가 숫자 아님", "PUBLIC_SEARCH_STALE_DAYS", "abc"),
+                               ("오래된 행 일수가 0", "PUBLIC_SEARCH_STALE_DAYS", "0")):
+        for other in FILTER_ENV:
+            os.environ.pop(other, None)
+        os.environ[name] = value
+        code, body = post({"embedding": EMB, "animal_type": "개"})
+        check(f"설정 오류 500, 검색 안 함: {label}", code == 500 and not calls and isinstance(body, dict) and "error" in body
+              and value not in body["error"], (code, body, len(calls)))
+    for name in FILTER_ENV:
+        os.environ.pop(name, None)
+
+    # 오래된 행 기준 일수 바꾸기: 300일이면 9월 행도 stale이 아니다(공고일 20260930이 지났으므로 공고 끝남)
+    os.environ["PUBLIC_SEARCH_STALE_DAYS"] = "300"
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("일수 300: 9월 확인 행은 stale이 아니라 공고 끝남", code == 200
+          and body["results"][ids(body).index("f7")]["public_status"] == "protecting_notice_ended", statuses(body))
 finally:
-    for name in ("PUBLIC_SEARCH_HIDE_ENDED", "PUBLIC_SEARCH_HIDE_NOTICE_ENDED"):
+    for name in FILTER_ENV:
         os.environ.pop(name, None)
     db_mode = "emulate"
 rows_to_return = FAKE_ROWS
@@ -306,7 +459,7 @@ for page_no, request in enumerate(requests_sent):
     params = request.url.params
     check(f"조건·칸 지정 {page_no + 1}쪽: postgrest .select()가 Prefer: return=representation을 붙인다",
           request.headers.get("prefer") == "return=representation", request.headers.get("prefer"))
-    check(f"조건·칸 지정 {page_no + 1}쪽: select는 25칸", params.get("select") == ",".join(columns), params.get("select"))
+    check(f"조건·칸 지정 {page_no + 1}쪽: select는 26칸", params.get("select") == ",".join(columns) and len(columns) == 26, params.get("select"))
     check(f"조건·칸 지정 {page_no + 1}쪽: or 조건 2개(AND로 묶임)", params.get_list("or") == [
         "(processstate.is.null,processstate.not.like.종료*)", "(noticeedt.is.null,noticeedt.gte.20261114)"], params.get_list("or"))
     check(f"조건·칸 지정 {page_no + 1}쪽: 순서와 쪽 범위는 그대로", params.get("order") == "similarity.desc,desertionno.asc"
@@ -314,6 +467,25 @@ for page_no, request in enumerate(requests_sent):
     check(f"조건·칸 지정 {page_no + 1}쪽: 한글 조건은 퍼센트 인코딩으로 보낸다", "종료" not in request.url.query.decode("ascii", "replace")
           and "%EC%A2%85%EB%A3%8C" in request.url.query.decode("ascii").upper(), request.url.query)
 check("조건·칸 지정: 행 순서 유지", [r["desertionno"] for r in rows] == [f"d{i:05d}" for i in range(1500)])
+
+# 새 기본 조건(2026-11-15): 실제 postgrest 빌더가 보내는 or 값에 큰따옴표가 그대로 들어가야 한다.
+# 따옴표 없이 괄호 든 값을 or 안에 넣으면 PostgREST가 오류 없이 조건을 무시한다(기획 3.2, 실제 DB로 확인).
+from urllib.parse import unquote as url_unquote
+
+for label, env, expected_or in (
+        ("기본 목록", {}, '(processstate.is.null,processstate.not.in.("종료(반환)"))'),
+        ("두 값", {"PUBLIC_SEARCH_HIDDEN_STATES": "종료(반환),종료(자연사)"},
+         '(processstate.is.null,processstate.not.in.("종료(반환)","종료(자연사)"))')):
+    groups = pf.postgrest_filter_groups(pf.read_filter_settings(env), "20261115")
+    rows, info, requests_sent = run_real_search(3, or_filters=groups, select_columns=columns)
+    params = requests_sent[0].url.params
+    raw_query = requests_sent[0].url.query.decode("ascii")
+    raw_or = [part.split("=", 1)[1] for part in raw_query.split("&") if part.startswith("or=")]
+    check(f"실제 요청({label}): or 값이 정확히 {expected_or}", params.get_list("or") == [expected_or], params.get_list("or"))
+    check(f"실제 요청({label}): 보낸 주소를 퍼센트 디코딩해도 같은 값(따옴표 %22로 인코딩)",
+          len(raw_or) == 1 and url_unquote(raw_or[0]) == expected_or and "%22" in raw_or[0].upper(), raw_or)
+    check(f"실제 요청({label}): 26칸 select, 순서·쪽 범위 그대로", params.get("select") == ",".join(columns)
+          and params.get("order") == "similarity.desc,desertionno.asc" and params.get("offset") == "0" and params.get("limit") == "1000")
 
 rows, info, requests_sent = run_real_search(3, or_filters=[], select_columns=None)
 check("빈 조건 목록·칸 없음은 기본값과 같은 요청",

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { getResultDetails } from "../api";
+import { getPublicStatusDisplay } from "../publicStatus";
 import "./ResultView.css";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -120,6 +121,9 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
     weight,
   });
 
+  // 상태 글자 (백엔드가 보낸 public_status 코드 기준). 코드가 없으면(옛 백엔드) null이라 상태 줄을 그리지 않는다.
+  const publicStatus = isPublicApiResult ? getPublicStatusDisplay(result) : null;
+
   const imageContent = displayImageUrl ? (
     <img
       src={displayImageUrl}
@@ -173,6 +177,19 @@ const ResultItem = ({ result, onViewDetails, searchType }) => {
           <div className="result-header">
             <h3>{displayBreed}</h3>
           </div>
+          {publicStatus && (
+            <div className="public-status-row">
+              <span
+                className={publicStatus.className}
+                data-status={publicStatus.code}
+                // 원문 그대로인 other만 길 수 있어 잘릴 때 전체 글자를 보이게 한다.
+                title={publicStatus.code === "other" ? publicStatus.label : undefined}
+              >
+                <span className="visually-hidden">상태: </span>
+                {publicStatus.label}
+              </span>
+            </div>
+          )}
           <div className="result-summary">
             {publicResultSummary}
           </div>

@@ -505,6 +505,22 @@ def search_public_animals():
         )
         return jsonify({'error': '서버의 SigLIP 2 유사도 임계값 설정이 올바르지 않습니다.'}), 500
 
+    # 숨기기 규칙·상태 판정 설정(2026-11-15, 기획 261115_검색범위_상태표시_속도_기획.md 3·4절).
+    # 임계값과 같이 설정이 잘못되면 검색하지 않고 500으로 답한다(값은 응답에 넣지 않는다).
+    try:
+        filter_settings = pf.read_filter_settings()
+        stale_days = pf.read_stale_days()
+    except pf.FilterConfigError as error:
+        logger.error("Invalid public search filter configuration: %s", error)
+        return jsonify({'error': '서버의 공공 검색 숨기기 설정이 올바르지 않습니다.'}), 500
+
+    # 브라우저로 보낼 최대 행 수(2026-11-15, 기획 5절 (c), 기본 1000). 잘못되면 위 설정과 같이 500.
+    try:
+        max_results = pf.read_max_results()
+    except pf.FilterConfigError as error:
+        logger.error("Invalid public search result limit configuration: %s", error)
+        return jsonify({'error': '서버의 공공 검색 결과 개수 설정이 올바르지 않습니다.'}), 500
+
     # 모델 차원 (SigLIP B/16 @384px는 768차원)
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
     # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
@@ -512,11 +528,14 @@ def search_public_animals():
     logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}")
 
     try:
-        # 종료된 동물과 공고 기간이 지난 동물은 검색 RPC 요청의 PostgREST 조건으로 DB가 먼저 거른다(2026-11-14).
-        # 값이 없는 행은 거르지 않는다. 환경 변수 PUBLIC_SEARCH_HIDE_ENDED·PUBLIC_SEARCH_HIDE_NOTICE_ENDED(기본 1)로 끈다.
-        # 화면과 서버가 쓰는 칸만 받는다(public_filters.PUBLIC_SEARCH_RESULT_COLUMNS). DB 함수는 바꾸지 않는다.
-        filter_settings = pf.read_filter_settings()
-        today = pf.korea_today()
+        # 숨길 행은 검색 RPC 요청의 PostgREST 조건으로 DB가 먼저 거른다(2026-11-14, 2026-11-15 규칙 바꿈).
+        # 기본은 PUBLIC_SEARCH_HIDDEN_STATES(기본 `종료(반환)`)만 숨긴다. PUBLIC_SEARCH_HIDE_ENDED·
+        # PUBLIC_SEARCH_HIDE_NOTICE_ENDED(기본 0)를 1로 두면 옛 동작(종료 전부·공고 기간 지남 숨김)이 더해진다(합집합).
+        # 값이 없는 행은 거르지 않는다. 화면과 서버가 쓰는 칸만 받는다(public_filters.PUBLIC_SEARCH_RESULT_COLUMNS).
+        # DB 함수는 바꾸지 않는다.
+        now = datetime.now(pf.KOREA_TZ)
+        today = pf.korea_today(now)
+        status_cutoff = pf.stale_cutoff(now, stale_days)
         db_filters = pf.postgrest_filter_groups(filter_settings, today)
 
         # SigLIP 2 전용 RPC를 호출하며 기존 SigLIP 1 검색 경로는 보존합니다.
@@ -530,17 +549,20 @@ def search_public_animals():
             select_columns=list(pf.PUBLIC_SEARCH_RESULT_COLUMNS),
         )
 
-        # 두 번째 안전장치: DB 조건을 통과한 경계 값(앞 공백 낀 처리 상태 등)도 지금까지와 같은 뜻으로 거른다.
+        # 두 번째 안전장치: DB 조건을 통과한 경계 값(앞 공백 낀 처리 상태 등)도 같은 뜻으로 거른다.
+        # (DB는 원래 값을 정확히 비교하고, 파이썬은 앞뒤 공백을 지운 값으로 비교한다.)
         # 걸러진 행이 있으면 로그만 남긴다(응답에는 숨긴 개수를 넣지 않는다).
         rows_from_db = len(results)
         results, hidden_counts = pf.filter_public_results(
-            results, filter_settings['hide_ended'], filter_settings['hide_notice_ended'], today
+            results, filter_settings['hide_ended'], filter_settings['hide_notice_ended'], today,
+            hidden_states=filter_settings['hidden_states'],
         )
-        if hidden_counts['hidden_ended'] or hidden_counts['hidden_notice_ended']:
+        if hidden_counts['hidden_ended'] or hidden_counts['hidden_state'] or hidden_counts['hidden_notice_ended']:
             logger.warning(
                 "Public search safety filter removed rows that passed the DB filter: "
-                "ended=%s notice_ended=%s rows_from_db=%s (check with public_data_format_check.py)",
-                hidden_counts['hidden_ended'], hidden_counts['hidden_notice_ended'], rows_from_db,
+                "ended=%s state=%s notice_ended=%s rows_from_db=%s (check with public_data_format_check.py)",
+                hidden_counts['hidden_ended'], hidden_counts['hidden_state'], hidden_counts['hidden_notice_ended'],
+                rows_from_db,
             )
         query_info = {
             **query_info,
@@ -553,6 +575,18 @@ def search_public_animals():
             results, breed_priority_counts = bp.prioritize_by_breed_groups(
                 results, priority_groups, group_tables.group_by_kindcd
             )
+
+        # 각 행에 상태 코드(public_status)를 더한다(응답에서만, DB 칸 아님). 순서·다른 칸은 그대로다.
+        # 공고 끝남 판정은 숨기기 규칙과 같은 함수·같은 한국 날짜(today)를 쓴다.
+        results = pf.with_public_status(results, today, status_cutoff)
+
+        # 앞에서부터 max_results행만 보낸다(기획 5절 (c)). 우선순위 정렬 뒤에 자르므로 고른 품종 묶음이 먼저 남는다.
+        # results_count는 자르기 전 전체 개수, breed_priority_counts도 전체 목록 기준 그대로다.
+        results_truncated = len(results) > max_results
+        if results_truncated:
+            results = results[:max_results]
+        query_info['returned_count'] = len(results)
+        query_info['results_truncated'] = results_truncated
 
         processing_time_ms = (time.time() - start_time) * 1000
         logger.info(

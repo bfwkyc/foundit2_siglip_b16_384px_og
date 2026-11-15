@@ -42,6 +42,30 @@ const buildPublicImageUrl = (item) => {
   return item.imageUrl || null;
 };
 
+// 1234 → "1,234" (브라우저·시험 환경의 지역 설정과 관계없이 같은 글자)
+const formatCount = (count) =>
+  String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+// 검색 결과 제목. 서버는 앞에서부터 정해진 수(기본 1,000개)만 보낸다(2026-11-15, 기획 5절 (c)).
+// 잘렸으면(query_info.results_truncated) 전체 개수(results_count)와 받은 개수를 함께 보여 준다.
+// 고른 품종이 있으면 서버가 그 품종을 먼저 두고 나머지를 닮은 순서로 둔 뒤 자르므로 문구도 그렇게 쓴다.
+// 잘리지 않았거나 query_info가 없으면 예전 글자 그대로다.
+export const publicResultsHeading = (receivedCount, queryInfo) => {
+  const total = queryInfo ? queryInfo.results_count : undefined;
+  if (
+    queryInfo &&
+    queryInfo.results_truncated === true &&
+    Number.isInteger(total) &&
+    total > receivedCount
+  ) {
+    const order = queryInfo.breed_priority_applied
+      ? "고른 품종을 먼저, 닮은 순서로"
+      : "닮은 순서로";
+    return `검색 결과 ${formatCount(total)}개 (${order} 앞 ${formatCount(receivedCount)}개를 보여 드려요)`;
+  }
+  return `검색 결과 (${receivedCount}개)`;
+};
+
 // 상세 정보 페이지를 위한 래퍼 컴포넌트
 const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
   const { desertionNo } = useParams();
@@ -202,6 +226,8 @@ function App() {
   const [secondaryError, setSecondaryError] = useState(null);
   const [searchResults, setSearchResults] = useState(null);
   const [processingTime, setProcessingTime] = useState(null);
+  // 공공 검색 응답의 query_info(전체 개수·잘림 여부). 검색 결과와 같이 지운다.
+  const [publicQueryInfo, setPublicQueryInfo] = useState(null);
   const [error, setError] = useState(null);
   const [uploadedImageInfo, setUploadedImageInfo] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -249,6 +275,7 @@ function App() {
     : null;
   useEffect(() => {
     setSearchResults(null);
+    setPublicQueryInfo(null);
     setPublicSearchError(null);
     setProcessingTime(null);
     setCurrentPage(1);
@@ -526,6 +553,7 @@ function App() {
     setError(null); // 기존 에러 초기화
     setPublicSearchError(null); // 공공 API 검색 에러 초기화
     setSearchResults([]); // 검색 시작 시 결과 초기화
+    setPublicQueryInfo(null);
     setSearchMode("public"); // 검색 모드 설정
     setCurrentPage(1); // 검색 시 첫 페이지로 리셋
 
@@ -558,6 +586,7 @@ function App() {
           imageUrl: buildPublicImageUrl(item),
         }));
         setSearchResults(processedResults);
+        setPublicQueryInfo(rawResults.query_info || null);
         setProcessingTime(rawResults.query_info?.processing_time_ms || 0); // 백엔드 응답 구조 변경에 맞춤
       } else if (rawResults && Array.isArray(rawResults)) {
         // 백엔드가 results 키 없이 배열만 반환하는 경우
@@ -744,6 +773,7 @@ function App() {
     setSecondaryError(null);
     setUploadedImageInfo(null); // 업로드된 이미지 정보 초기화
     setSearchResults(null);
+    setPublicQueryInfo(null);
     setProcessingTime(null);
     setError(null);
     setPublicSearchError(null);
@@ -1112,7 +1142,9 @@ function App() {
             {searchResults && searchResults.length > 0 && (
               <section className="results-section" ref={resultsContainerRef}>
                 <div className="results-header">
-                  <h3>검색 결과 ({searchResults.length}개)</h3>
+                  <h3>
+                    {publicResultsHeading(searchResults.length, publicQueryInfo)}
+                  </h3>
                   {/* {processingTime && <p className="processing-time">처리 시간: {processingTime.toFixed(2)}초</p>} */}
                 </div>
                 <ResultView

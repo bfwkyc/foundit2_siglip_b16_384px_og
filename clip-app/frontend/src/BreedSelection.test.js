@@ -604,3 +604,62 @@ test("검색 결과가 있을 때 품종을 바꾸면 그 결과가 지워진다
   fireEvent.click(screen.getByRole("button", { name: /진도견/ }));
   await waitFor(() => expect(screen.queryByText(/검색 결과 \(1개\)/)).not.toBeInTheDocument());
 });
+
+// 서버가 앞 1,000개만 보낼 때의 제목(2026-11-15, 기획 5절 (c))
+const fakeRows = (count) =>
+  Array.from({ length: count }, (_, i) => ({
+    desertionno: `r${i}`,
+    kindnm: "[개] 믹스견",
+    popfile1: "",
+    similarity: 0.9 - i / 10000,
+    sexcd: "M",
+    age: "2020(년생)",
+    weight: "3(Kg)",
+  }));
+
+const searchAsDog = async () => {
+  renderApp();
+  await pickPhoto();
+  fireEvent.click(typeChip("개"));
+  await screen.findByRole("button", { name: /믹스견/ });
+  await waitFor(() => expect(searchButton()).not.toBeDisabled());
+  fireEvent.click(searchButton());
+};
+
+test("서버가 결과를 잘라 보내면 제목에 전체 개수와 앞 1,000개만 보여 준다는 말이 나온다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: fakeRows(1000),
+    query_info: { results_count: 4602, returned_count: 1000, results_truncated: true, breed_priority_applied: false },
+  });
+  await searchAsDog();
+  expect(
+    await screen.findByRole("heading", { name: "검색 결과 4,602개 (닮은 순서로 앞 1,000개를 보여 드려요)" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/검색 결과 \(1000개\)/)).not.toBeInTheDocument();
+});
+
+test("잘리지 않았으면 제목은 예전 그대로다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: fakeRows(3),
+    query_info: { results_count: 3, returned_count: 3, results_truncated: false, breed_priority_applied: false },
+  });
+  await searchAsDog();
+  expect(await screen.findByRole("heading", { name: "검색 결과 (3개)" })).toBeInTheDocument();
+  expect(screen.queryByText(/보여 드려요/)).not.toBeInTheDocument();
+});
+
+test("publicResultsHeading: 잘림·품종 우선순위·예전 응답", () => {
+  const { publicResultsHeading } = require("./App");
+  expect(publicResultsHeading(1000, { results_count: 4602, results_truncated: true })).toBe(
+    "검색 결과 4,602개 (닮은 순서로 앞 1,000개를 보여 드려요)",
+  );
+  expect(
+    publicResultsHeading(1000, { results_count: 1234567, results_truncated: true, breed_priority_applied: true }),
+  ).toBe("검색 결과 1,234,567개 (고른 품종을 먼저, 닮은 순서로 앞 1,000개를 보여 드려요)");
+  expect(publicResultsHeading(20, { results_count: 20, results_truncated: false })).toBe("검색 결과 (20개)");
+  // query_info가 없거나(예전 서버) 값이 이상하면 받은 개수로 예전 글자
+  expect(publicResultsHeading(5, null)).toBe("검색 결과 (5개)");
+  expect(publicResultsHeading(5, { results_truncated: true })).toBe("검색 결과 (5개)");
+  expect(publicResultsHeading(5, { results_count: "9", results_truncated: true })).toBe("검색 결과 (5개)");
+  expect(publicResultsHeading(5, { results_count: 5, results_truncated: true })).toBe("검색 결과 (5개)");
+});
