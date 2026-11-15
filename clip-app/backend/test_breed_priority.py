@@ -85,6 +85,116 @@ ordered, counts = bp.prioritize_by_breed_groups(odd, ["G_POODLE"], G)
 check("NaN·무한대·숫자가 아닌 유사도는 예외 없이 그룹 안 맨 뒤(입력 순서), 정상 값은 내림차순",
       ids(ordered) == ["n4", "n2", "n1", "n3", "n5", "n6"] and counts == [6], (ids(ordered), counts))
 
+# ---- 그룹 안 앞 recent_top행만 발견일 최근순 (2026-11-15)
+def drow(kindcd, similarity, rid, happendt):
+    return {"kindcd": kindcd, "similarity": similarity, "desertionno": rid, "happendt": happendt}
+
+
+check("기본값은 100", bp.DEFAULT_RECENT_TOP == 100)
+check("위 시험 행(발견일 없음)은 기본값에서도 유사도순 그대로(옛 결과와 같다)",
+      ids(bp.prioritize_by_breed_groups(ROWS, ["G_POODLE", "G_MIXED", "G_MALTESE"], G)[0])
+      == ids(bp.prioritize_by_breed_groups(ROWS, ["G_POODLE", "G_MIXED", "G_MALTESE"], G, recent_top=0)[0])
+      == ["c", "f", "b", "e", "d", "a", "g"])
+
+# 믹스 그룹 5행(유사도순 m1..m5) + 그 밖 2행 + 푸들 2행. recent_top=3이면 믹스는 m1~m3만 날짜순.
+DATED = [
+    drow("K5", 0.99, "o1", "20260101"),  # 그 밖(가장 닮음, 오래됨)
+    drow("K3", 0.95, "m1", "20261001"),
+    drow("K3", 0.90, "m2", "20261110"),
+    drow("K5", 0.88, "o2", "20261114"),  # 그 밖(최근) — 그 밖 행은 날짜와 관계없이 유사도순
+    drow("K3", 0.85, "m3", "20261105"),
+    drow("K3", 0.80, "m4", "20261115"),  # 4번째: 가장 최근이지만 앞 3행 밖이라 뒤에 남는다
+    drow("K1", 0.75, "p1", "20250101"),
+    drow("K3", 0.70, "m5", "20260505"),
+    drow("K1", 0.65, "p2", "20261112"),
+]
+ordered, counts = bp.prioritize_by_breed_groups(DATED, ["G_MIXED", "G_POODLE"], G, recent_top=3)
+check("앞 3행만 날짜순(m2→m3→m1), 4번째부터 유사도순(m4→m5): 가장 최근인 m4도 앞 3행 뒤",
+      ids(ordered)[:5] == ["m2", "m3", "m1", "m4", "m5"], ids(ordered))
+check("두 번째 그룹(2행 ≤ 3)은 전부 날짜순", ids(ordered)[5:7] == ["p2", "p1"], ids(ordered))
+check("그 밖의 행은 유사도순(날짜 무시)", ids(ordered)[7:] == ["o1", "o2"], ids(ordered))
+check("날짜 정렬 뒤에도 개수 그대로", counts == [5, 2], counts)
+check("행을 빼거나 늘리지 않는다(날짜 정렬)", sorted(ids(ordered)) == sorted(ids(DATED)) and len(ordered) == len(DATED))
+check("입력 목록과 행 사전을 바꾸지 않는다", ids(DATED)[:3] == ["o1", "m1", "m2"] and all(set(r) == {"kindcd", "similarity", "desertionno", "happendt"} for r in DATED))
+
+old, old_counts = bp.prioritize_by_breed_groups(DATED, ["G_MIXED", "G_POODLE"], G, recent_top=0)
+check("recent_top=0이면 옛 동작(그룹 안 유사도순만)", ids(old) == ["m1", "m2", "m3", "m4", "m5", "p1", "p2", "o1", "o2"] and old_counts == [5, 2], ids(old))
+ordered, _ = bp.prioritize_by_breed_groups(DATED, ["G_MIXED", "G_POODLE"], G)
+check("기본값(100)이면 그룹 전체가 날짜순", ids(ordered) == ["m4", "m2", "m3", "m1", "m5", "p2", "p1", "o1", "o2"], ids(ordered))
+ordered, _ = bp.prioritize_by_breed_groups(DATED, ["G_MIXED"], G, recent_top=1)
+check("recent_top=1이면 순서가 옛 동작과 같다(1행 정렬은 그대로)", ids(ordered) == ids(bp.prioritize_by_breed_groups(DATED, ["G_MIXED"], G, recent_top=0)[0]))
+
+# 입력이 유사도순이 아니어도 '앞 N행'은 유사도로 고른다
+shuffled = list(reversed(DATED))
+ordered, _ = bp.prioritize_by_breed_groups(shuffled, ["G_MIXED"], G, recent_top=3)
+check("입력이 뒤섞여도 앞 3행은 유사도로 고른다(m1~m3)", ids(ordered)[:5] == ["m2", "m3", "m1", "m4", "m5"], ids(ordered))
+
+# 그룹 없음은 recent_top과 관계없이 입력 그대로
+ordered, counts = bp.prioritize_by_breed_groups(shuffled, [], G, recent_top=3)
+check("그룹 없음: 날짜가 있어도 입력 순서 그대로", ids(ordered) == ids(shuffled) and counts == [])
+ordered, counts = bp.prioritize_by_breed_groups(DATED, ["G_NOBODY"], G, recent_top=3)
+check("그룹에 행이 없으면 그 밖 행만 유사도순(날짜 무시)", ids(ordered) == ids(DATED) and counts == [0], ids(ordered))
+
+# 같은 날짜·잘못된 날짜
+TIES = [
+    drow("K3", 0.9, "s1", "20261101"),
+    drow("K3", 0.8, "s2", "20261110"),
+    drow("K3", 0.7, "s3", "20261101"),
+    drow("K3", 0.6, "s4", "20261110"),
+]
+ordered, _ = bp.prioritize_by_breed_groups(TIES, ["G_MIXED"], G)
+check("같은 날짜끼리는 유사도순", ids(ordered) == ["s2", "s4", "s1", "s3"], ids(ordered))
+BAD = [
+    drow("K3", 0.99, "v1", None),
+    drow("K3", 0.98, "v2", "2026-11-14"),
+    drow("K3", 0.97, "v3", "20261131"),      # 없는 날짜
+    drow("K3", 0.96, "v4", "20250101"),
+    drow("K3", 0.95, "v5", 20261115),        # 숫자형
+    drow("K3", 0.94, "v6", ""),
+    drow("K3", 0.93, "v7", "２０２６１１１５"),  # 전각 숫자
+    drow("K3", 0.92, "v8", " 20261113 "),    # 앞뒤 공백은 지우고 읽는다
+    drow("K3", 0.91, "v9", "2026111"),
+    {"kindcd": "K3", "similarity": 0.90, "desertionno": "v10"},  # 칸 없음
+]
+ordered, counts = bp.prioritize_by_breed_groups(BAD, ["G_MIXED"], G)
+check("잘못된·없는 날짜는 날짜 있는 행 뒤에 유사도순, 예외 없음",
+      ids(ordered) == ["v8", "v4", "v1", "v2", "v3", "v5", "v6", "v7", "v9", "v10"] and counts == [10], ids(ordered))
+check("발견일 읽기", bp.found_date_ordinal("20261115") == __import__("datetime").date(2026, 11, 15).toordinal()
+      and bp.found_date_ordinal("20240229") is not None and bp.found_date_ordinal("20250229") is None
+      and bp.found_date_ordinal("00000101") is None and bp.found_date_ordinal(None) is None)
+
+# 날짜 정렬 대상은 앞 N행: 날짜 없는 행이 앞 N행 안에 있으면 그 안의 맨 뒤, N행 밖의 날짜 있는 행보다는 앞
+MIX = [drow("K3", 0.9, "q1", None), drow("K3", 0.8, "q2", "20260101"), drow("K3", 0.7, "q3", "20261115")]
+ordered, _ = bp.prioritize_by_breed_groups(MIX, ["G_MIXED"], G, recent_top=2)
+check("앞 N행 안의 날짜 없는 행은 N행 끝, N행 밖의 최근 행보다 앞", ids(ordered) == ["q2", "q1", "q3"], ids(ordered))
+
+# NaN 유사도와 날짜: 유사도 결측 행은 앞 N행을 고를 때 맨 뒤
+NANROWS = [drow("K3", float("nan"), "z1", "20261115"), drow("K3", 0.5, "z2", "20260101"), drow("K3", 0.4, "z3", "20260601")]
+ordered, _ = bp.prioritize_by_breed_groups(NANROWS, ["G_MIXED"], G, recent_top=2)
+check("유사도 NaN 행은 앞 N행 선택에서 맨 뒤라 날짜가 최근이어도 뒤", ids(ordered) == ["z3", "z2", "z1"], ids(ordered))
+
+for bad_top in (-1, 1.5, "3", None, True):
+    try:
+        bp.prioritize_by_breed_groups(DATED, ["G_MIXED"], G, recent_top=bad_top)
+        check(f"recent_top={bad_top!r} 거부", False)
+    except ValueError:
+        check(f"recent_top={bad_top!r} 거부", True)
+
+# 설정 읽기(public_filters.read_group_recent_top)
+import public_filters as pf  # noqa: E402
+
+RT = "PUBLIC_SEARCH_GROUP_RECENT_TOP"
+check("설정: 키 없음·빈 값·공백 → 100", pf.read_group_recent_top({}) == 100 and pf.read_group_recent_top({RT: ""}) == 100
+      and pf.read_group_recent_top({RT: "  "}) == 100)
+check("설정: 0 → 0(끔), ' 5 ' → 5, 10000 허용", pf.read_group_recent_top({RT: "0"}) == 0
+      and pf.read_group_recent_top({RT: " 5 "}) == 5 and pf.read_group_recent_top({RT: "10000"}) == 10000)
+for bad in ("abc", "-1", "1.5", "10001", "1_000", "１００", "+5"):
+    try:
+        pf.read_group_recent_top({RT: bad})
+        check(f"설정 오류: {bad!r}", False)
+    except pf.FilterConfigError:
+        check(f"설정 오류: {bad!r}", True)
+
 # ---- 요청 해석
 pg = lambda codes, animal=None: bp.priority_groups_from_request(codes, animal, TABLES)
 check("None·빈 목록은 그룹 없음", pg(None) == [] and pg([]) == [])

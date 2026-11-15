@@ -1,4 +1,4 @@
-// 공공 검색 결과 정렬 고르기 시험: 정렬 [닮은 순 | 최근 발견 순] (2026-11-15 승인 시안 "새 시안")
+// 공공 검색 결과 정렬 고르기 시험: 정렬 [추천 순 | 최근 발견 순] (2026-11-15 승인 시안 "새 시안", 같은 날 "닮은 순"→"추천 순")
 // 서버 호출(./api)은 가짜로 바꾸고, 화면 동작만 본다.
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
@@ -65,7 +65,7 @@ const renderApp = () =>
 
 const typeChip = (label) => screen.getByRole("button", { name: new RegExp(`^${label}`) });
 const searchButton = () => screen.getByRole("button", { name: "공공 DB에서 유기동물 찾기" });
-const similarButton = () => screen.getByRole("button", { name: "닮은 순" });
+const similarButton = () => screen.getByRole("button", { name: "추천 순" });
 const recentButton = () => screen.getByRole("button", { name: "최근 발견 순" });
 // 지금 화면에 보이는 카드의 이름(품종 칸에 행 이름을 넣어 둔다)
 const cardNames = () =>
@@ -85,7 +85,7 @@ const row = (name, happendt, similarity) => ({
   happendt,
 });
 
-// 서버 순서(닮은 순, 품종 우선이 이미 반영된 순서라고 본다). 발견일은 일부러 뒤섞었다.
+// 서버 순서(추천 순, 품종 우선이 이미 반영된 순서라고 본다). 발견일은 일부러 뒤섞었다.
 const serverRows = [
   row("가", "20261101", 0.95),
   row("나", "20261110", 0.9),
@@ -142,7 +142,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test("정렬 고르기는 제목과 카드 사이에 있고, 처음엔 닮은 순(서버 순서 그대로)", async () => {
+test("정렬 고르기는 제목과 카드 사이에 있고, 처음엔 추천 순(서버 순서 그대로)", async () => {
   await pickPhotoAndOther();
   await search();
 
@@ -154,12 +154,57 @@ test("정렬 고르기는 제목과 카드 사이에 있고, 처음엔 닮은 �
   expect(group.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "닮은 순",
+    "추천 순",
     "최근 발견 순",
   ]);
+  expect(screen.queryByRole("button", { name: "닮은 순" })).not.toBeInTheDocument();
   expect(similarButton()).toHaveAttribute("aria-pressed", "true");
   expect(recentButton()).toHaveAttribute("aria-pressed", "false");
   expect(cardNames()).toEqual(["가", "나", "다", "라", "마"]);
+});
+
+// "추천 순" 설명(title): 품종 우선이 적용됐는지(query_info.breed_priority_applied)에 따라 다르다.
+test("추천 순 설명: query_info가 없거나 품종 우선이 없으면 닮은 순서", async () => {
+  await pickPhotoAndOther();
+  await search();
+  expect(similarButton()).toHaveAttribute("title", "닮은 순서");
+  expect(similarButton()).toHaveAccessibleDescription("닮은 순서");
+  expect(recentButton()).not.toHaveAttribute("title");
+});
+
+test("추천 순 설명: breed_priority_applied가 false면 닮은 순서", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: serverRows,
+    query_info: { results_count: 5, returned_count: 5, results_truncated: false, breed_priority_applied: false },
+  });
+  await pickPhotoAndOther();
+  await search();
+  expect(similarButton()).toHaveAttribute("title", "닮은 순서");
+});
+
+test("추천 순 설명: 품종 우선이 적용되면 고른 품종 먼저·최근 발견을 앞에", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: serverRows,
+    query_info: { results_count: 5, returned_count: 5, results_truncated: false, breed_priority_applied: true },
+  });
+  await pickPhotoAndOther();
+  await search();
+  expect(similarButton()).toHaveAttribute(
+    "title",
+    "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에",
+  );
+  // 버튼 이름은 그대로 "추천 순"(설명은 이름이 아니라 설명으로 읽힌다)
+  expect(similarButton()).toHaveAccessibleDescription(
+    "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에",
+  );
+  expect(recentButton()).not.toHaveAttribute("title");
+});
+
+test("recommendedSortTitle", () => {
+  const { recommendedSortTitle } = require("./App");
+  expect(recommendedSortTitle(true)).toBe("고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에");
+  expect(recommendedSortTitle(false)).toBe("닮은 순서");
+  expect(recommendedSortTitle(undefined)).toBe("닮은 순서");
 });
 
 test("최근 발견 순을 누르면 받은 목록을 발견일 순서로 늘어놓고, 서버는 다시 부르지 않는다", async () => {
@@ -209,7 +254,7 @@ test("정렬을 바꾸면 1페이지로 돌아간다", async () => {
   expect(cardNames()).toEqual(["r4", "r3", "r2", "r1", "r0"]);
 });
 
-test("새로 검색하면 닮은 순으로 돌아간다", async () => {
+test("새로 검색하면 추천 순으로 돌아간다", async () => {
   await pickPhotoAndOther();
   await search();
   fireEvent.click(recentButton());
@@ -222,7 +267,7 @@ test("새로 검색하면 닮은 순으로 돌아간다", async () => {
   expect(cardNames()).toEqual(["가", "나", "다", "라", "마"]);
 });
 
-test("결과가 지워졌다가(축종 변경) 다시 검색해도 닮은 순부터", async () => {
+test("결과가 지워졌다가(축종 변경) 다시 검색해도 추천 순부터", async () => {
   await pickPhotoAndOther();
   await search();
   fireEvent.click(recentButton());

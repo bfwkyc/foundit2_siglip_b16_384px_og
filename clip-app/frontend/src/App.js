@@ -53,7 +53,9 @@ const formatCount = (count) =>
 
 // 검색 결과 제목. 서버는 앞에서부터 정해진 수(기본 1,000개)만 보낸다(2026-11-15, 기획 5절 (c)).
 // 잘렸으면(query_info.results_truncated) 전체 개수(results_count)와 받은 개수를 함께 보여 준다.
-// 고른 품종이 있으면 서버가 그 품종을 먼저 두고 나머지를 닮은 순서로 둔 뒤 자르므로 문구도 그렇게 쓴다.
+// 고른 품종이 있으면(breed_priority_applied) 서버는 "추천 순"으로 둔 뒤 자른다(2026-11-15 사용자 결정):
+// 고른 품종을 먼저 두고, 품종마다 닮은 동물 앞 100개는 최근 발견일 순서로, 그 품종의 나머지는 닮은 순서로,
+// 다른 품종은 그 뒤에 닮은 순서로 둔다. 고른 품종이 없으면 닮은 순서 그대로다. 문구도 그렇게 쓴다.
 // 잘리지 않았거나 query_info가 없으면 예전 글자 그대로다.
 export const publicResultsHeading = (receivedCount, queryInfo) => {
   const total = queryInfo ? queryInfo.results_count : undefined;
@@ -64,21 +66,29 @@ export const publicResultsHeading = (receivedCount, queryInfo) => {
     total > receivedCount
   ) {
     const order = queryInfo.breed_priority_applied
-      ? "고른 품종을 먼저, 닮은 순서로"
+      ? "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에 두고"
       : "닮은 순서로";
     return `검색 결과 ${formatCount(total)}개 (${order} 앞 ${formatCount(receivedCount)}개를 보여 드려요)`;
   }
   return `검색 결과 (${receivedCount}개)`;
 };
 
-// 공공 검색 결과 정렬 고르기: 정렬 [닮은 순 | 최근 발견 순] (2026-11-15 승인 시안)
-// 닮은 순은 서버가 보낸 순서 그대로, 최근 발견 순은 받은 목록을 발견일로 다시 늘어놓는다(서버를 다시 부르지 않는다).
+// 공공 검색 결과 정렬 고르기: 정렬 [추천 순 | 최근 발견 순] (2026-11-15 승인 시안, 같은 날 "닮은 순"→"추천 순")
+// 추천 순은 서버가 보낸 순서 그대로(위 publicResultsHeading 설명의 순서),
+// 최근 발견 순은 받은 목록을 발견일로 다시 늘어놓는다(서버를 다시 부르지 않는다).
+// 내부 값 이름(PUBLIC_SORT_SIMILARITY)은 그대로 둔다.
 const PUBLIC_SORT_OPTIONS = [
-  { value: PUBLIC_SORT_SIMILARITY, label: "닮은 순" },
+  { value: PUBLIC_SORT_SIMILARITY, label: "추천 순" },
   { value: PUBLIC_SORT_FOUND_DATE, label: "최근 발견 순" },
 ];
 
-const PublicSortToggle = ({ value, onChange }) => (
+// "추천 순" 버튼에 마우스를 올리면 나오는 짧은 설명. 서버가 품종 우선을 적용했는지에 따라 다르다.
+export const recommendedSortTitle = (breedPriorityApplied) =>
+  breedPriorityApplied
+    ? "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에"
+    : "닮은 순서";
+
+const PublicSortToggle = ({ value, onChange, breedPriorityApplied }) => (
   <div
     className="public-sort-toggle"
     role="group"
@@ -94,6 +104,11 @@ const PublicSortToggle = ({ value, onChange }) => (
           type="button"
           className="public-sort-button"
           aria-pressed={value === option.value}
+          title={
+            option.value === PUBLIC_SORT_SIMILARITY
+              ? recommendedSortTitle(breedPriorityApplied)
+              : undefined
+          }
           onClick={() => onChange(option.value)}
         >
           {option.label}
@@ -291,7 +306,7 @@ function App() {
   );
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  // 공공 검색 결과 정렬. 새 검색을 시작하거나 결과를 지우면 닮은 순으로 돌아간다.
+  // 공공 검색 결과 정렬. 새 검색을 시작하거나 결과를 지우면 추천 순으로 돌아간다.
   const [publicSortOrder, setPublicSortOrder] = useState(
     PUBLIC_SORT_SIMILARITY,
   );
@@ -615,7 +630,7 @@ function App() {
     setPublicQueryInfo(null);
     setSearchMode("public"); // 검색 모드 설정
     setCurrentPage(1); // 검색 시 첫 페이지로 리셋
-    setPublicSortOrder(PUBLIC_SORT_SIMILARITY); // 새 검색은 닮은 순부터
+    setPublicSortOrder(PUBLIC_SORT_SIMILARITY); // 새 검색은 추천 순부터
 
     try {
       console.log("공공 DB 검색 호출:", {
@@ -1212,6 +1227,9 @@ function App() {
                   <PublicSortToggle
                     value={publicSortOrder}
                     onChange={handlePublicSortChange}
+                    breedPriorityApplied={
+                      publicQueryInfo?.breed_priority_applied === true
+                    }
                   />
                 )}
                 <ResultView
