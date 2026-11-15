@@ -521,6 +521,13 @@ def search_public_animals():
         logger.error("Invalid public search result limit configuration: %s", error)
         return jsonify({'error': '서버의 공공 검색 결과 개수 설정이 올바르지 않습니다.'}), 500
 
+    # 품종 그룹마다 유사도 앞 몇 행을 발견일 최근순으로 놓을지(2026-11-15, 기본 100, 0이면 끔). 잘못되면 위 설정과 같이 500.
+    try:
+        group_recent_top = pf.read_group_recent_top()
+    except pf.FilterConfigError as error:
+        logger.error("Invalid public search group recent-top configuration: %s", error)
+        return jsonify({'error': '서버의 공공 검색 품종 그룹 정렬 설정이 올바르지 않습니다.'}), 500
+
     # 모델 차원 (SigLIP B/16 @384px는 768차원)
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
     # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
@@ -569,11 +576,12 @@ def search_public_animals():
             'results_count': len(results),
         }
 
-        # 우선순위 묶음이 있으면 [그룹1(유사도순), 그룹2, 그룹3, 그 밖(유사도순)] 순서로 다시 정렬한다. 행은 빼거나 늘리지 않는다.
+        # 우선순위 묶음이 있으면 [그룹1, 그룹2, 그룹3, 그 밖(유사도순)] 순서로 다시 정렬한다. 행은 빼거나 늘리지 않는다.
+        # 각 그룹 안은 유사도 앞 group_recent_top행만 발견일 최근순, 나머지는 유사도순이다(breed_priority.py).
         breed_priority_counts = []
         if priority_groups:
             results, breed_priority_counts = bp.prioritize_by_breed_groups(
-                results, priority_groups, group_tables.group_by_kindcd
+                results, priority_groups, group_tables.group_by_kindcd, recent_top=group_recent_top
             )
 
         # 각 행에 상태 코드(public_status)를 더한다(응답에서만, DB 칸 아님). 순서·다른 칸은 그대로다.

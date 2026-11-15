@@ -638,6 +638,23 @@ test("서버가 결과를 잘라 보내면 제목에 전체 개수와 앞 1,000�
   expect(screen.queryByText(/검색 결과 \(1000개\)/)).not.toBeInTheDocument();
 });
 
+test("품종 우선이 적용되어 잘리면 제목에 추천 순(고른 품종 먼저, 최근 발견을 앞에) 설명이 나온다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: fakeRows(1000),
+    query_info: { results_count: 4602, returned_count: 1000, results_truncated: true, breed_priority_applied: true },
+  });
+  await searchAsDog();
+  expect(
+    await screen.findByRole("heading", {
+      name: "검색 결과 4,602개 (고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에 두고 앞 1,000개를 보여 드려요)",
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "추천 순" })).toHaveAttribute(
+    "title",
+    "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에",
+  );
+});
+
 test("잘리지 않았으면 제목은 예전 그대로다", async () => {
   api.searchPublicAnimals.mockResolvedValue({
     results: fakeRows(3),
@@ -655,7 +672,13 @@ test("publicResultsHeading: 잘림·품종 우선순위·예전 응답", () => {
   );
   expect(
     publicResultsHeading(1000, { results_count: 1234567, results_truncated: true, breed_priority_applied: true }),
-  ).toBe("검색 결과 1,234,567개 (고른 품종을 먼저, 닮은 순서로 앞 1,000개를 보여 드려요)");
+  ).toBe(
+    "검색 결과 1,234,567개 (고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에 두고 앞 1,000개를 보여 드려요)",
+  );
+  // 품종 우선이 있어도 잘리지 않았으면 예전 글자
+  expect(publicResultsHeading(20, { results_count: 20, results_truncated: false, breed_priority_applied: true })).toBe(
+    "검색 결과 (20개)",
+  );
   expect(publicResultsHeading(20, { results_count: 20, results_truncated: false })).toBe("검색 결과 (20개)");
   // query_info가 없거나(예전 서버) 값이 이상하면 받은 개수로 예전 글자
   expect(publicResultsHeading(5, null)).toBe("검색 결과 (5개)");

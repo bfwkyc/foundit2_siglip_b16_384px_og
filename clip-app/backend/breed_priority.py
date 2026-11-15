@@ -4,19 +4,26 @@ DB·모델을 부르지 않는 순수 함수만 둔다. 검색 RPC가 임계값�
 그룹별로 RPC를 따로 부르는 것과 같은 결과를 서버에서 다시 정렬해 얻는다.
 
 - 우선순위 묶음: 사용자가 고른 품종의 묶음 → AI 후보의 묶음(고른 품종과 같은 묶음은 건너뜀). 앞에서 MAX_PRIORITY_GROUPS개까지.
-- 정렬: [그룹1 행(유사도순)…, 그룹2…, 그룹3…, 그 밖의 행(유사도순)]. 행을 빼거나 늘리지 않는다.
+- 정렬: [그룹1 행…, 그룹2…, 그룹3…, 그 밖의 행(유사도순)]. 행을 빼거나 늘리지 않는다.
+- 그룹 안 순서(2026-11-15 사용자 결정): 그룹 행을 유사도순으로 늘어놓고, 그 앞 recent_top행(기본 100,
+  환경 변수 PUBLIC_SEARCH_GROUP_RECENT_TOP)만 발견일(happendt)이 최근인 순으로 다시 놓는다. 나머지는 유사도순 그대로.
+  자세한 규칙은 prioritize_by_breed_groups 설명에 있다.
 - 묶음은 카탈로그의 normalized_breed_group_code이고, 공공 행은 kindcd(= 카탈로그의 source_code)로 묶음을 찾는다.
 """
 from __future__ import annotations
 
+import datetime
 import functools
 import math
 from typing import Iterable
 
 import prompt_catalog as pc
+from public_filters import DEFAULT_GROUP_RECENT_TOP
 
 MAX_PRIORITY_GROUPS = 3
 MAX_BREED_CODES = 8
+# 그룹마다 발견일순으로 다시 놓는 앞쪽 행 수의 기본값(설정 읽기는 public_filters.read_group_recent_top).
+DEFAULT_RECENT_TOP = DEFAULT_GROUP_RECENT_TOP
 
 # 공공 검색의 축종 필터(upkindnm)와 서버 축종 이름. 영문 키도 받는다.
 SEARCH_ANIMAL_TYPES = {
@@ -102,40 +109,86 @@ def priority_groups_from_request(
     return groups[:MAX_PRIORITY_GROUPS]
 
 
+def similarity_sort_key(row: dict) -> float:
+    """유사도 내림차순 정렬 키. similarity가 없거나 숫자가 아니거나 NaN·무한대이면 맨 뒤(inf).
+
+    NaN은 크기 비교가 안 돼 정렬 순서를 망가뜨리고, 숫자가 아닌 문자열은 float()에서 예외가 나므로 여기서 걸러 둔다.
+    """
+    try:
+        similarity = float(row.get("similarity"))
+    except (TypeError, ValueError):
+        return float("inf")
+    if not math.isfinite(similarity):
+        return float("inf")
+    return -similarity
+
+
+def found_date_ordinal(value) -> int | None:
+    """happendt(발견일, 'YYYYMMDD')를 날짜 번호(date.toordinal)로 바꾼다. 읽지 못하면 None.
+
+    문자열만 받는다. 앞뒤 공백은 지우고(처리 상태·공고일 다루는 방식과 같다), 남은 글자가 ASCII 숫자 8자리이고
+    실제 있는 날짜(예: 20261131은 아님)여야 한다. 숫자형·빈 값·하이픈 든 날짜(2026-11-15)·전각 숫자는 None.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) != 8 or not (text.isascii() and text.isdigit()):
+        return None
+    try:
+        return datetime.date(int(text[:4]), int(text[4:6]), int(text[6:])).toordinal()
+    except ValueError:
+        return None
+
+
+def _recent_first_key(row: dict):
+    """발견일이 최근인 행 먼저. 날짜를 읽지 못한 행은 날짜가 있는 행 뒤. 같은 키끼리는 안정 정렬로 유사도순을 지킨다."""
+    ordinal = found_date_ordinal(row.get("happendt"))
+    return (1, 0) if ordinal is None else (0, -ordinal)
+
+
 def prioritize_by_breed_groups(
     rows: Iterable[dict],
     priority_groups: list[str],
     group_by_kindcd: dict[str, str],
+    recent_top: int = DEFAULT_RECENT_TOP,
 ) -> tuple[list[dict], list[int]]:
-    """rows를 [그룹1(유사도순), 그룹2, …, 그 밖(유사도순)] 순서로 다시 정렬한다.
+    """rows를 [그룹1, 그룹2, …, 그 밖(유사도순)] 순서로 다시 정렬한다.
 
-    돌려주는 값: (다시 정렬한 행 목록, 우선순위 그룹별 행 수). 행은 빼거나 늘리지 않는다.
-    우선순위 그룹이 없으면 입력 순서 그대로(RPC가 준 유사도순) 돌려준다.
+    돌려주는 값: (다시 정렬한 행 목록, 우선순위 그룹별 행 수). 행은 빼거나 늘리지 않고, 받은 행 사전도 바꾸지 않는다.
+    우선순위 그룹이 없으면 입력 순서 그대로(RPC가 준 유사도순) 돌려준다(recent_top과 관계없음).
+
+    각 우선순위 그룹 안의 순서(2026-11-15 사용자 결정):
+    1. 그룹 행을 유사도 내림차순으로 늘어놓는다(similarity_sort_key, 결측·NaN은 맨 뒤, 같은 값은 입력 순서).
+    2. 그 앞 recent_top행만 발견일(happendt) 최근순으로 다시 놓는다(안정 정렬). 발견일을 읽지 못한 행은
+       그 recent_top행 안에서 날짜가 있는 행 뒤에 유사도순으로 놓는다. 같은 날짜끼리는 유사도순이다.
+    3. 그룹의 나머지 행(recent_top+1번째부터)은 유사도순 그대로 뒤에 붙인다. 이 행이 더 최근이어도 앞으로 오지 않는다.
+    그 밖의 품종 행은 언제나 유사도순이다.
+
+    까닭: 믹스견처럼 행이 수천 개인 그룹을 통째로 날짜순으로 놓으면 사진과 닮은 정도가 순서에서 사라진다.
+    사진이 닮은 앞쪽 후보 안에서만 최근에 발견된 동물을 먼저 보이게 해서 유사도와 최근성을 함께 살린다.
+
+    recent_top: 0 이상의 정수. 0이면 이 기능을 끄고 그룹 안을 유사도순으로만 둔다(이 변경 전의 옛 동작).
+    정수가 아니거나(bool 포함) 음수이면 ValueError.
     """
+    if isinstance(recent_top, bool) or not isinstance(recent_top, int) or recent_top < 0:
+        raise ValueError("recent_top은 0 이상의 정수여야 합니다.")
     rows = list(rows)
     if not priority_groups:
         return rows, []
 
     rank_of_group = {group: rank for rank, group in enumerate(priority_groups)}
     outside_rank = len(priority_groups)
-    counts = [0] * len(priority_groups)
-
-    def sort_key(row: dict):
-        group = group_by_kindcd.get(row.get("kindcd"))
-        rank = rank_of_group.get(group, outside_rank)
-        # similarity가 없거나 숫자가 아니거나 NaN·무한대이면 그룹 안에서 맨 뒤. 같은 값이면 입력 순서를 지킨다(sorted는 안정 정렬).
-        # (NaN은 크기 비교가 안 돼 정렬 순서를 망가뜨리고, 숫자가 아닌 문자열은 float()에서 예외가 난다.)
-        try:
-            similarity = float(row.get("similarity"))
-        except (TypeError, ValueError):
-            similarity = None
-        if similarity is None or not math.isfinite(similarity):
-            return (rank, float("inf"))
-        return (rank, -similarity)
-
-    ordered = sorted(rows, key=sort_key)
+    buckets: list[list[dict]] = [[] for _ in range(outside_rank + 1)]
     for row in rows:
-        rank = rank_of_group.get(group_by_kindcd.get(row.get("kindcd")))
-        if rank is not None:
-            counts[rank] += 1
+        rank = rank_of_group.get(group_by_kindcd.get(row.get("kindcd")), outside_rank)
+        buckets[rank].append(row)
+
+    ordered: list[dict] = []
+    for rank, bucket in enumerate(buckets):
+        by_similarity = sorted(bucket, key=similarity_sort_key)  # 안정 정렬: 같은 유사도는 입력 순서
+        if rank < outside_rank and recent_top:
+            head = sorted(by_similarity[:recent_top], key=_recent_first_key)
+            by_similarity = head + by_similarity[recent_top:]
+        ordered.extend(by_similarity)
+    counts = [len(bucket) for bucket in buckets[:outside_rank]]
     return ordered, counts

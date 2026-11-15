@@ -172,7 +172,7 @@ describe("orderPublicResults", () => {
     { id: "new", happendt: "20261101" },
   ];
 
-  test("닮은 순은 받은 배열 그대로(서버 순서)", () => {
+  test("추천 순(PUBLIC_SORT_SIMILARITY)은 받은 배열 그대로(서버 순서)", () => {
     expect(orderPublicResults(rows, PUBLIC_SORT_SIMILARITY)).toBe(rows);
   });
 
