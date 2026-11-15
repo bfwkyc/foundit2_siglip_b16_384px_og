@@ -416,6 +416,12 @@ from postgrest import SyncPostgrestClient
 
 RPC_PATH = "/rest/v1/rpc/match_api_animal_data_siglip2"
 
+# 이 절은 쪽 크기 1,000(기본값)을 가정한다. 2026-11-15부터 운영 `.env`에 SUPABASE_API_MAX_ROWS=10000이 있어
+# 모듈이 10,000으로 읽으므로, 시험이 `.env`에 따라 달라지지 않게 여기서 1,000으로 고정한다.
+import clip_service as clip_service_module  # noqa: E402
+
+clip_service_module.PUBLIC_SEARCH_PAGE_SIZE = 1000
+
 
 class FakeRpcServer:
     def __init__(self, total):
