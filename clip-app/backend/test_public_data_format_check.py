@@ -23,14 +23,34 @@ def check(name, condition, detail=""):
 check("정상 행은 문제 없음", fc.row_issues({"processstate": "보호중", "noticeedt": "20261120"}) == [])
 check("NULL은 문제 아님", fc.row_issues({"processstate": None, "noticeedt": None}) == [] and fc.row_issues({}) == [])
 check("종료 상태 자체는 문제 아님", fc.row_issues({"processstate": "종료(반환)", "noticeedt": "20200101"}) == [])
-check("앞 공백 '종료'는 문제(DB는 남기고 파이썬은 거름)", fc.row_issues({"processstate": " 종료(반환)"}) == ["processstate_ended_after_strip"])
+check("앞 공백 '종료'는 문제(옛 스위치를 켜면 DB는 남기고 파이썬은 거름)", fc.row_issues({"processstate": " 종료(입양)"}) == ["processstate_ended_after_strip"])
 check("탭·줄바꿈 앞 '종료'도 문제", fc.row_issues({"processstate": "\t종료"}) == ["processstate_ended_after_strip"]
       and fc.row_issues({"processstate": "\n종료(입양)"}) == ["processstate_ended_after_strip"])
-for label, value in (("뒤 공백 종료", "종료(반환) "), ("앞 공백 보호중", " 보호중"), ("뒤 공백 보호중", "보호중 "), ("탭 보호중", "\t보호중")):
+for label, value in (("뒤 공백 종료(숨길 값 아님)", "종료(입양) "), ("앞 공백 보호중", " 보호중"), ("뒤 공백 보호중", "보호중 "), ("탭 보호중", "\t보호중")):
     check(f"판정이 같은 공백은 문제가 아니고 참고 개수: {label}",
           fc.row_issues({"processstate": value}) == [] and fc.row_info({"processstate": value}) == ["processstate_other_outer_space"])
 check("공백 없는 값은 참고 항목도 없음", fc.row_info({"processstate": "보호중"}) == [] and fc.row_info({"processstate": None}) == []
-      and fc.row_info({"processstate": " 종료"}) == [])
+      and fc.row_info({"processstate": "종료(반환)"}) == [])
+check("문제로 센 처리 상태 공백은 참고 공백으로 다시 세지 않는다",
+      "processstate_other_outer_space" not in fc.row_info({"processstate": " 종료"})
+      and "processstate_other_outer_space" not in fc.row_info({"processstate": "종료(반환) "}))
+
+# ---- 숨길 상태 목록과 갈라지는 값 (2026-11-15)
+check("뒤 공백 '종료(반환)'은 문제(DB not.in은 남기고 파이썬은 숨김)",
+      fc.row_issues({"processstate": "종료(반환) "}) == ["processstate_hidden_after_strip"])
+check("앞 공백 '종료(반환)'은 두 문제(옛 종료 검사와 숨길 상태 검사)",
+      fc.row_issues({"processstate": " 종료(반환)"}) == ["processstate_ended_after_strip", "processstate_hidden_after_strip"])
+check("숨길 목록을 넘기면 그 목록으로 본다", fc.row_issues({"processstate": "종료(자연사) "}, ["종료(자연사)"]) == ["processstate_hidden_after_strip"]
+      and fc.row_issues({"processstate": "종료(반환) "}, ["종료(자연사)"]) == [])
+check("숨길 목록이 비면 숨길 상태 문제는 없다", fc.row_issues({"processstate": "종료(반환) "}, []) == [])
+check("숨길 값 그대로는 문제 아님", fc.row_issues({"processstate": "종료(반환)"}) == [])
+
+# ---- 상태 코드 표에 없는 값(참고)
+for value in ("공고중", "종료", "종료(기타)", " 반환 "):
+    check(f"모르는 처리 상태는 참고 processstate_unknown: {value!r}", "processstate_unknown" in fc.row_info({"processstate": value})
+          and fc.row_issues({"processstate": value}) == [], fc.row_info({"processstate": value}))
+for value in ("보호중", "종료(입양)", "종료(기증)", "종료(방사)", "종료(자연사)", "종료(안락사)", "종료(반환)", " 보호중", None, "", "  ", 1):
+    check(f"아는 값·NULL·빈 값·문자열 아님은 processstate_unknown 아님: {value!r}", "processstate_unknown" not in fc.row_info({"processstate": value}))
 check("처리 상태가 문자열이 아님", fc.row_issues({"processstate": 1}) == ["processstate_not_text"])
 check("빈 처리 상태는 문제 아님(두 쪽 모두 남김)", fc.row_issues({"processstate": ""}) == [])
 check("공고일 빈 문자열", fc.row_issues({"noticeedt": ""}) == ["noticeedt_empty"])
@@ -83,6 +103,29 @@ for value in ("", " ", " 20261120", "2026-11-20"):
     check(f"공고일 문제 값 {value!r}은 실제로 갈라지는 오늘 날짜가 있다",
           bool(pf.filter_public_results([row], True, True, TODAY)[0]) != postgrest_keeps(row, TODAY))
 
+
+# 새 기본 규칙(숨길 상태 목록만, 2026-11-15): DB는 processstate.not.in.("종료(반환)")로 원래 값을 정확히 비교한다.
+def postgrest_keeps_hidden(row, hidden_states):
+    state = row.get("processstate")
+    return state is None or state not in hidden_states
+
+
+HIDDEN = ["종료(반환)"]
+STATES_NEW = STATES + ["종료(반환) ", "\t종료(반환)", "종료(입양)", "종료(반환)x"]
+mismatch_unflagged, flagged_and_differs, flagged = [], 0, 0
+for state in STATES_NEW:
+    row = {"processstate": state, "noticeedt": "20200101"}
+    python_keeps = bool(pf.filter_public_results([row], False, False, TODAY, hidden_states=HIDDEN)[0])
+    differs = python_keeps != postgrest_keeps_hidden(row, HIDDEN)
+    if "processstate_hidden_after_strip" in fc.row_issues(row, HIDDEN):
+        flagged += 1
+        flagged_and_differs += differs
+    elif differs:
+        mismatch_unflagged.append(state)
+check("새 기본 규칙: processstate_hidden_after_strip가 아닌 값에서는 두 거르기가 같다", mismatch_unflagged == [], mismatch_unflagged)
+check("새 기본 규칙: processstate_hidden_after_strip로 센 값은 모두 실제로 갈라진다(거짓 경보 없음)",
+      flagged > 0 and flagged_and_differs == flagged, (flagged, flagged_and_differs))
+
 # ---- 묶어 세기
 ROWS = [
     {"desertionno": "a", "processstate": "보호중", "noticeedt": "20261120"},
@@ -95,13 +138,30 @@ ROWS = [
 summary = fc.summarize(ROWS, sample_limit=1)
 check("검사 행 수", summary["rows_checked"] == 6)
 check("문제 행 수(한 행 여러 문제는 한 번)", summary["rows_with_issues"] == 4, summary["rows_with_issues"])
-check("종류별 개수(e의 '보호중 '은 문제가 아님)", summary["counts"] == {
-    "processstate_ended_after_strip": 1, "processstate_not_text": 0, "noticeedt_empty": 1,
+check("종류별 개수(e의 '보호중 '은 문제가 아님, b는 옛 종료·숨길 상태 두 문제)", summary["counts"] == {
+    "processstate_ended_after_strip": 1, "processstate_hidden_after_strip": 1, "processstate_not_text": 0, "noticeedt_empty": 1,
     "noticeedt_outer_space": 1, "noticeedt_not_8_digits": 1, "noticeedt_not_text": 0}, summary["counts"])
-check("참고 개수: 판정이 같은 처리 상태 공백 1(e)", summary["info_counts"] == {"processstate_other_outer_space": 1}, summary["info_counts"])
+check("참고 개수: 판정이 같은 처리 상태 공백 1(e), 모르는 상태 0", summary["info_counts"] == {
+    "processstate_other_outer_space": 1, "processstate_unknown": 0}, summary["info_counts"])
 check("예시는 종류별 sample_limit개까지, 없는 종류는 뺀다", summary["samples"] == {
-    "processstate_ended_after_strip": ["b"], "noticeedt_empty": ["c"], "noticeedt_outer_space": ["e"], "noticeedt_not_8_digits": ["f"],
-    "processstate_other_outer_space": ["e"]}, summary["samples"])
+    "processstate_ended_after_strip": ["b"], "processstate_hidden_after_strip": ["b"], "noticeedt_empty": ["c"],
+    "noticeedt_outer_space": ["e"], "noticeedt_not_8_digits": ["f"], "processstate_other_outer_space": ["e"]}, summary["samples"])
+check("요약에 쓴 숨길 목록을 남긴다(기본값)", summary["hidden_states"] == ["종료(반환)"] and summary["processstate_unknown_values"] == {})
+UNKNOWN_ROWS = [{"desertionno": "u1", "processstate": "공고중"}, {"desertionno": "u2", "processstate": " 공고중"},
+                {"desertionno": "u3", "processstate": "종료(기타)"}, {"desertionno": "u4", "processstate": "보호중"},
+                {"desertionno": "u5", "processstate": "종료(반환) "}]
+unknown_summary = fc.summarize(UNKNOWN_ROWS, sample_limit=5)
+check("모르는 상태: 개수 3, 값 종류별 개수(공백 지운 값), 많은 순",
+      unknown_summary["info_counts"]["processstate_unknown"] == 3
+      and unknown_summary["processstate_unknown_values"] == {"공고중": 2, "종료(기타)": 1}
+      and list(unknown_summary["processstate_unknown_values"]) == ["공고중", "종료(기타)"]
+      and unknown_summary["samples"]["processstate_unknown"] == ["u1", "u2", "u3"], unknown_summary)
+check("모르는 상태만 있으면 종료 코드 0, 뒤 공백 '종료(반환)'은 문제로 1",
+      fc.exit_code(fc.summarize(UNKNOWN_ROWS[:4])) == 0 and fc.exit_code(unknown_summary) == 1
+      and unknown_summary["counts"]["processstate_hidden_after_strip"] == 1)
+custom = fc.summarize(UNKNOWN_ROWS, hidden_states=[])
+check("숨길 목록이 비면 뒤 공백 '종료(반환)'은 문제가 아니다", custom["counts"]["processstate_hidden_after_strip"] == 0
+      and custom["hidden_states"] == [] and fc.exit_code(custom) == 0, custom["counts"])
 only_info = fc.summarize([{"desertionno": "x", "processstate": "보호중 ", "noticeedt": "20261120"}])
 check("참고 항목만 있으면 종료 코드 0", only_info["rows_with_issues"] == 0 and only_info["info_counts"]["processstate_other_outer_space"] == 1
       and fc.exit_code(only_info) == 0)
@@ -202,6 +262,26 @@ try:
     with tempfile.TemporaryDirectory() as folder:
         code = fc.main(["--json", os.path.join(folder, "no_such_dir", "result.json")])
     check("main: --json 파일을 쓰지 못하면 2", code == 2, code)
+    check("main: 기본 숨길 목록을 요약에 남긴다", saved["hidden_states"] == ["종료(반환)"]
+          and saved["counts"]["processstate_hidden_after_strip"] == 1, saved.get("hidden_states"))
+
+    saved_env = os.environ.get("PUBLIC_SEARCH_HIDDEN_STATES")
+    try:
+        os.environ["PUBLIC_SEARCH_HIDDEN_STATES"] = "종료(자연사)"
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "result.json")
+            code = fc.main(["--json", out])
+            with open(out, encoding="utf-8") as file:
+                saved = json.load(file)
+        check("main: 숨길 목록을 read_filter_settings(환경 변수)로 읽는다", saved["hidden_states"] == ["종료(자연사)"]
+              and saved["counts"]["processstate_hidden_after_strip"] == 0 and code == 1, (code, saved.get("hidden_states")))
+        os.environ["PUBLIC_SEARCH_HIDDEN_STATES"] = '종료"(반환)'
+        check("main: 숨길 목록 설정 오류는 2", fc.main([]) == 2)
+    finally:
+        if saved_env is None:
+            os.environ.pop("PUBLIC_SEARCH_HIDDEN_STATES", None)
+        else:
+            os.environ["PUBLIC_SEARCH_HIDDEN_STATES"] = saved_env
 
     def broken():
         raise RuntimeError("connection failed")

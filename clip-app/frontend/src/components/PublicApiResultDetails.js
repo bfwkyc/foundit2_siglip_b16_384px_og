@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import './ResultView.css'; // 경로는 이미 ResultView.css로 되어있음
+import { getPublicStatusDetail } from '../publicStatus';
 
 const PublicApiResultDetails = ({ itemData, onBackToList }) => {
   console.log("PublicApiResultDetails rendered with itemData:", itemData); // itemData 상태 확인 로그 추가
@@ -73,6 +74,9 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
     if (neuterYn === 'U') return '미상';
     return neuterYn; // 코드가 없는 경우 그대로 표시
   };
+
+  // 상태 칸: 카드와 같은 글자 + 원문 괄호. public_status가 없으면(옛 백엔드) 원문만 보인다.
+  const statusDetail = getPublicStatusDetail(itemData);
 
   return (
     // result-details-container 클래스를 사용하여 전체적인 스타일 통일
@@ -155,7 +159,32 @@ const PublicApiResultDetails = ({ itemData, onBackToList }) => {
               <tr><td>특징:</td><td>{itemData.specialmark}</td></tr>
               <tr><td>공고 시작일:</td><td>{itemData.noticesdt}</td></tr>
               <tr><td>공고 종료일:</td><td>{itemData.noticeedt}</td></tr>
-              <tr><td>상태:</td><td>{itemData.processstate}</td></tr>
+              <tr>
+                <td>상태:</td>
+                <td data-testid="public-status-detail">
+                  {statusDetail.display ? (
+                    <>
+                      <span
+                        className={statusDetail.display.className}
+                        data-status={statusDetail.display.code}
+                      >
+                        {statusDetail.display.label}
+                      </span>
+                      {statusDetail.rawText && (
+                        <>
+                          {' '}
+                          <span className="public-status-raw">({statusDetail.rawText})</span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    statusDetail.rawText
+                  )}
+                </td>
+              </tr>
+              {statusDetail.lastCheckedDate && (
+                <tr><td>마지막 확인:</td><td>{statusDetail.lastCheckedDate}</td></tr>
+              )}
               <tr><td>보호소 이름:</td><td>{itemData.carenm}</td></tr>
               <tr><td>보호소 전화번호:</td><td>{itemData.caretel}</td></tr>
               <tr><td>보호소 주소:</td><td>{itemData.careaddr}</td></tr>
