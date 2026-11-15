@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Routes,
   Route,
@@ -19,6 +19,11 @@ import { getModels, searchPublicAnimals, uploadUserImage } from "./api"; // uplo
 import { findAnimalTypeOption } from "./animalTypes";
 import useBreedSelection from "./useBreedSelection";
 import rawSidoDataFromFile from "./data/sidoCodes.json"; // 시/도 데이터 임포트
+import {
+  PUBLIC_SORT_FOUND_DATE,
+  PUBLIC_SORT_SIMILARITY,
+  orderPublicResults,
+} from "./foundDate";
 
 // 업로드 응답을 화면이 쓰는 모양으로 바꾼다. sourceFile은 어느 파일의 결과인지 구분하는 데 쓴다.
 const buildUploadedImageInfo = (response, sourceFile) => ({
@@ -65,6 +70,38 @@ export const publicResultsHeading = (receivedCount, queryInfo) => {
   }
   return `검색 결과 (${receivedCount}개)`;
 };
+
+// 공공 검색 결과 정렬 고르기: 정렬 [닮은 순 | 최근 발견 순] (2026-11-15 승인 시안)
+// 닮은 순은 서버가 보낸 순서 그대로, 최근 발견 순은 받은 목록을 발견일로 다시 늘어놓는다(서버를 다시 부르지 않는다).
+const PUBLIC_SORT_OPTIONS = [
+  { value: PUBLIC_SORT_SIMILARITY, label: "닮은 순" },
+  { value: PUBLIC_SORT_FOUND_DATE, label: "최근 발견 순" },
+];
+
+const PublicSortToggle = ({ value, onChange }) => (
+  <div
+    className="public-sort-toggle"
+    role="group"
+    aria-labelledby="public-sort-label"
+  >
+    <span id="public-sort-label" className="public-sort-label">
+      정렬
+    </span>
+    <div className="public-sort-buttons">
+      {PUBLIC_SORT_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="public-sort-button"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 // 상세 정보 페이지를 위한 래퍼 컴포넌트
 const PublicDetailsWrapper = ({ searchResults, searchMode }) => {
@@ -254,6 +291,10 @@ function App() {
   );
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  // 공공 검색 결과 정렬. 새 검색을 시작하거나 결과를 지우면 닮은 순으로 돌아간다.
+  const [publicSortOrder, setPublicSortOrder] = useState(
+    PUBLIC_SORT_SIMILARITY,
+  );
   const resultsContainerRef = useRef(null);
 
   // 실종 동물 등록 카드 확장 상태 추가
@@ -279,9 +320,27 @@ function App() {
     setPublicSearchError(null);
     setProcessingTime(null);
     setCurrentPage(1);
+    setPublicSortOrder(PUBLIC_SORT_SIMILARITY);
   }, [breedSelection.animalType, confirmedBreedCode, confirmedImageId]);
 
   const itemsPerPage = 20;
+
+  // 화면에 늘어놓을 결과. 공공 검색만 고른 정렬을 따르고, 그 밖의 결과는 받은 순서 그대로다.
+  // (상세 화면은 desertionno로 찾으므로 원래 searchResults를 그대로 쓴다.)
+  const displayedResults = useMemo(
+    () =>
+      searchMode === "public"
+        ? orderPublicResults(searchResults, publicSortOrder)
+        : searchResults,
+    [searchResults, searchMode, publicSortOrder],
+  );
+
+  // 정렬을 바꾸면 첫 페이지부터 본다. 같은 쪽을 다시 누르면 아무것도 바꾸지 않는다.
+  const handlePublicSortChange = (nextOrder) => {
+    if (nextOrder === publicSortOrder) return;
+    setPublicSortOrder(nextOrder);
+    setCurrentPage(1);
+  };
 
   const handleToggleMobileMenu = () => {
     setIsMobileMenuOpen((isOpen) => !isOpen);
@@ -556,6 +615,7 @@ function App() {
     setPublicQueryInfo(null);
     setSearchMode("public"); // 검색 모드 설정
     setCurrentPage(1); // 검색 시 첫 페이지로 리셋
+    setPublicSortOrder(PUBLIC_SORT_SIMILARITY); // 새 검색은 닮은 순부터
 
     try {
       console.log("공공 DB 검색 호출:", {
@@ -782,6 +842,7 @@ function App() {
     setSelectedSido("");
     // 확인한 축종·품종은 uploadedImageInfo가 비면서 useBreedSelection이 함께 지운다.
     setCurrentPage(1);
+    setPublicSortOrder(PUBLIC_SORT_SIMILARITY);
   };
 
   // OpenCV 앱으로 이동
@@ -834,8 +895,8 @@ function App() {
   // 스크롤 위치 복원 훅은 App 밖의 MainPageFrame에 있다.
   const renderMainPage = () => {
     // 현재 페이지에 맞는 검색 결과만 필터링 (searchResults가 배열인지 확인)
-    const currentItems = Array.isArray(searchResults)
-      ? searchResults.slice(
+    const currentItems = Array.isArray(displayedResults)
+      ? displayedResults.slice(
           (currentPage - 1) * itemsPerPage,
           currentPage * itemsPerPage,
         )
@@ -1147,6 +1208,12 @@ function App() {
                   </h3>
                   {/* {processingTime && <p className="processing-time">처리 시간: {processingTime.toFixed(2)}초</p>} */}
                 </div>
+                {searchMode === "public" && (
+                  <PublicSortToggle
+                    value={publicSortOrder}
+                    onChange={handlePublicSortChange}
+                  />
+                )}
                 <ResultView
                   results={currentItems}
                   searchType={searchMode}
