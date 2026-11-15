@@ -20,12 +20,12 @@ import hashlib
 import uuid
 from io import BytesIO
 import re
-from PIL import Image
 from postgrest.exceptions import APIError
 import prompt_catalog as pc
 import breed_priority as bp
 import public_filters as pf
 import image_proxy_guard as igp
+import user_image_io as uio
 from breed_classifier import get_breed_classifier, get_breed_classifier_status
 from siglip2_service import (
     SIGLIP2_EMBEDDING_DIM,
@@ -688,7 +688,7 @@ def duplicate_upload_response(supabase_client, row, image_bytes):
     updates = {}
     if siglip2_embedding is None:
         try:
-            image = Image.open(BytesIO(image_bytes)).convert("RGB")
+            image = uio.open_upright_rgb(image_bytes)
             siglip2_embedding = (
                 get_siglip2_embedding_service()
                 .generate_image_embedding_from_image(image)
@@ -704,6 +704,15 @@ def duplicate_upload_response(supabase_client, row, image_bytes):
                 'error': '중복 이미지의 SigLIP 2 임베딩 생성에 실패했습니다.'
             }), 500
         updates['image_embedding_siglip2'] = siglip2_embedding
+    else:
+        orientation = uio.exif_orientation(image_bytes)
+        if orientation in uio.TRANSPOSING_ORIENTATIONS:
+            # 옛 행은 그대로 둔다(EXIF 기획 4절 A). 저장 벡터가 세우기 전 화소로 만들어졌을 수 있어
+            # 표시 값만 남긴다(행 id·파일 이름 없음). 건수는 이 줄을 세어 본다.
+            logger.warning(
+                f"Duplicate upload with EXIF orientation {orientation}; "
+                "its stored SigLIP 2 vector may have been made from unrotated pixels."
+            )
 
     ai_public, ai_columns = ai_animal_type_fields(siglip2_embedding)
     stored_animal_type = row.get('ai_predicted_animal_type')
@@ -784,7 +793,7 @@ def upload_user_image():
 
         # 3. 중복이 아니면 SigLIP 2 이미지 벡터와 AI 축종을 만든다 (SigLIP 1은 만들지 않음)
         try:
-            image = Image.open(BytesIO(image_bytes)).convert("RGB")
+            image = uio.open_upright_rgb(image_bytes)
         except Exception as decode_error:
             logger.warning(f"Uploaded file is not a readable image: {decode_error}")
             return jsonify({'error': '이미지 파일을 열 수 없습니다.'}), 400
