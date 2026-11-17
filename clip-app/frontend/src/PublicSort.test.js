@@ -346,7 +346,7 @@ test("마지막 쪽으로 가면 같은 검색 조건과 next_offset으로 다�
   fireEvent.click(screen.getByRole("button", { name: "다음" }));
   expect(activePage()).toHaveTextContent("2");
   expect(api.searchPublicAnimals).toHaveBeenCalledTimes(2);
-  expect(api.searchPublicAnimals.mock.calls[1]).toEqual([EMBEDDING, "", 0.1, "기타", [], 40]);
+  expect(api.searchPublicAnimals.mock.calls[1]).toEqual([EMBEDDING, "", 0.1, "기타", [], 40, undefined]);
   expect(screen.getByRole("status")).toHaveTextContent(LOADING_TEXT);
 
   // 불러오는 동안 마지막 쪽을 다시 눌러도 또 보내지 않는다.
@@ -535,7 +535,7 @@ test("더 불러오기에 실패하면 받은 결과는 두고 오류와 다시 
 
   fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
   await waitFor(() => expect(pageButton(3)).toBeInTheDocument());
-  expect(api.searchPublicAnimals.mock.calls[2]).toEqual([EMBEDDING, "", 0.1, "기타", [], 40]);
+  expect(api.searchPublicAnimals.mock.calls[2]).toEqual([EMBEDDING, "", 0.1, "기타", [], 40, undefined]);
   expect(screen.queryByText(LOAD_MORE_ERROR)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
 });
@@ -616,4 +616,29 @@ test("마지막 쪽이 아니거나 남은 행이 없으면 더 불러오기 버
   expect(screen.queryByRole("button", { name: LOAD_MORE_BUTTON })).not.toBeInTheDocument();
   // 상태 칸은 늘 있고 글만 비어 있다(화면 읽기 프로그램용).
   expect(screen.getByRole("status")).toHaveTextContent("");
+});
+
+// 결과 기억(2026-11-18): 더 불러오기와 "다시 시도"는 직전 응답의 page_token을 함께 보낸다.
+test("더 불러오기는 직전 응답의 page_token을 보내고, 다시 시도도 같은 page_token을 쓴다", async () => {
+  const withToken = { ...firstChunk, query_info: { ...firstChunk.query_info, page_token: "tok_first" } };
+  let fail = true;
+  api.searchPublicAnimals.mockImplementation((...args) => {
+    if (args[5] === 40) {
+      if (fail) {
+        fail = false;
+        return Promise.reject(new Error("timeout"));
+      }
+      return Promise.resolve(secondChunk());
+    }
+    return Promise.resolve(withToken);
+  });
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+  expect(api.searchPublicAnimals.mock.calls[1][5]).toBe(40);
+  expect(api.searchPublicAnimals.mock.calls[1][6]).toBe("tok_first");
+  fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+  expect(api.searchPublicAnimals.mock.calls[2][5]).toBe(40);
+  expect(api.searchPublicAnimals.mock.calls[2][6]).toBe("tok_first");
+  expect(await screen.findByRole("button", { name: "3" })).toBeInTheDocument();
 });

@@ -60,3 +60,19 @@ test("검색 offset은 양의 정수일 때만 요청에 실린다", async () =>
     expect("offset" in axios.post.mock.calls[0][1]).toBe(false);
   }
 });
+
+// 결과 기억(2026-11-18): page_token은 비어 있지 않은 문자열일 때만 싣는다.
+test("검색 page_token은 비어 있지 않은 문자열일 때만 요청에 실린다", async () => {
+  const embedding = new Array(1152).fill(0.01);
+
+  axios.post.mockClear();
+  await api.searchPublicAnimals(embedding, "", 0.1, "개", [], 1000, "tok_abc");
+  expect(axios.post.mock.calls[0][1].page_token).toBe("tok_abc");
+  expect(axios.post.mock.calls[0][1].offset).toBe(1000);
+
+  for (const token of [undefined, null, "", 123, ["tok"], true]) {
+    axios.post.mockClear();
+    await api.searchPublicAnimals(embedding, "", 0.1, "개", [], 1000, token);
+    expect("page_token" in axios.post.mock.calls[0][1]).toBe(false);
+  }
+});

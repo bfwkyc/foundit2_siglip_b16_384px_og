@@ -13,6 +13,12 @@ import prompt_catalog as pc
 # 그룹 안 최근 발견순 행 수(2026-11-15). .env에 값이 있어도 이 시험은 기본값(2026-11-17부터 None = 그룹 전체)에서 시작한다.
 RECENT_ENV = "PUBLIC_SEARCH_GROUP_RECENT_TOP"
 os.environ.pop(RECENT_ENV, None)
+# 더 불러오기 결과 기억(2026-11-18)도 기본값(600초, 10개)에서 시작하고 기억을 비운다.
+CACHE_TTL_ENV = "PUBLIC_SEARCH_RESULT_CACHE_TTL_SECONDS"
+CACHE_MAX_ENV = "PUBLIC_SEARCH_RESULT_CACHE_MAX_ENTRIES"
+os.environ.pop(CACHE_TTL_ENV, None)
+os.environ.pop(CACHE_MAX_ENV, None)
+backend.reset_public_search_result_cache()
 
 catalog = pc.load_json(pc.BREED_CATALOG_PATH)
 by_group = {}
@@ -108,6 +114,14 @@ check("breed_codes 없음: query_info 표시", body["query_info"]["breed_priorit
 check("처리 상태 칸이 없는 행도 public_status가 붙는다(unknown), 다른 칸은 그대로",
       all(row.get("public_status") == "unknown" for row in body["results"])
       and [{k: v for k, v in row.items() if k != "public_status"} for row in body["results"]] == FAKE_ROWS, body["results"][:1])
+
+# 1-1. match_count 상한(2026-11-18 독립 검토): 결과 기억이 행을 10분 들고 있으므로 요청 값이 메모리를 정하지 못하게 자른다.
+code, body = post({"embedding": EMB, "animal_type": "개", "match_count": 100000000})
+check("match_count가 상한보다 크면 10000으로 자른다", code == 200 and calls[0]["match_count"] == backend.PUBLIC_SEARCH_MAX_MATCH_COUNT == 10000,
+      (code, calls[0]["match_count"] if calls else None))
+for bad_count in (0, -5, True, 1.5, "50", None, [10]):
+    code, body = post({"embedding": EMB, "animal_type": "개", "match_count": bad_count})
+    check(f"match_count={bad_count!r} → 400, 검색 안 함", code == 400 and not calls, (code, body))
 code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": []})
 check("빈 목록: 우선순위 없음", code == 200 and ids(body) == ORIGINAL and body["query_info"]["breed_priority_applied"] is False)
 code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": None})
@@ -416,6 +430,246 @@ try:
     check("offset 400은 품종 우선순위가 없어도 같다", code == 400 and not calls)
 finally:
     os.environ.pop(MAX_ENV, None)
+rows_to_return = FAKE_ROWS
+
+# 7-4. 더 불러오기 결과 기억 (2026-11-18, 기획 261118_더불러오기_결과기억_기획.md 2절)
+#      첫 검색이 정렬된 전체 행을 기억하고 page_token을 준다. 같은 조건 + page_token이면 DB(가짜 검색 함수)를 부르지 않는다.
+import logging  # noqa: E402
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class InfoCapture(logging.Handler):
+    def __init__(self):
+        super().__init__(level=logging.INFO)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+cache_clock = FakeClock()
+original_cache_clock = backend._public_search_result_cache_clock
+backend._public_search_result_cache_clock = cache_clock
+backend.reset_public_search_result_cache()
+info_capture = InfoCapture()
+backend.logger.addHandler(info_capture)
+CACHE_ENVS = (MAX_ENV, RECENT_ENV, CACHE_TTL_ENV, CACHE_MAX_ENV)
+for name in CACHE_ENVS:
+    os.environ.pop(name, None)
+rows_to_return = RT_ROWS
+try:
+    code, first = post(PRIO)
+    info = first["query_info"]
+    token = info.get("page_token")
+    check("결과 기억: 첫 검색은 DB를 부르고 result_cache miss, 43글자 page_token",
+          code == 200 and len(calls) == 1 and info["result_cache"] == "miss" and isinstance(token, str) and len(token) == 43, info)
+    check("결과 기억: 첫 검색의 행·나머지 query_info는 전과 같다", ids(first) == want[:1000] and info["next_offset"] == 1000
+          and info["results_count"] == 1200 and info["breed_priority_counts"] == [400, 800])
+
+    # DB가 이제 다른 행을 준다고 해도 기억에서 자르므로 첫 검색 순서의 1001~1200번째가 나온다.
+    rows_to_return = FAKE_ROWS
+    info_capture.messages.clear()
+    code, second = post({**PRIO, "offset": 1000, "page_token": token})
+    info2 = second["query_info"]
+    check("결과 기억 hit: 검색 함수를 부르지 않는다", code == 200 and calls == [], (code, len(calls)))
+    check("결과 기억 hit: DB 쪽 수 칸이 있으면 0(가짜 검색에는 칸이 없어 없음 그대로)",
+          info2.get("rpc_pages_fetched") in (0, None) and ("rpc_pages_fetched" in info2) == ("rpc_pages_fetched" in first["query_info"]),
+          info2.get("rpc_pages_fetched"))
+    check("결과 기억 hit: 첫 검색 전체 순서의 1001~1200번째", ids(second) == want[1000:1200], ids(second)[:3])
+    check("결과 기억 hit: result_cache hit, 마지막 묶음이라 page_token null, next_offset null",
+          info2["result_cache"] == "hit" and info2["page_token"] is None and info2["next_offset"] is None
+          and info2["results_truncated"] is False and info2["offset"] == 1000 and info2["returned_count"] == 200, info2)
+    check("결과 기억 hit: 전체 개수·품종 묶음 정보는 첫 검색 그대로, 행마다 public_status",
+          info2["results_count"] == 1200 and info2["breed_priority_applied"] is True
+          and info2["breed_priority_counts"] == [400, 800] and all("public_status" in r for r in second["results"]), info2)
+    check("결과 기억 hit: query_info 키는 DB 검색 때와 같다", set(info2) == set(info), set(info) ^ set(info2))
+    check("결과 기억 hit: 로그에 hit와 offset이 있고 쪽 표 값은 없다(앞 6글자도 없음)",
+          any("result_cache=hit" in m and "offset=1000" in m for m in info_capture.messages)
+          and not any(token[:6] in m for m in info_capture.messages), info_capture.messages)
+    rows_to_return = RT_ROWS
+    code, again = post({**PRIO, "offset": 1000, "page_token": token})
+    check("결과 기억 hit: 같은 표를 다시 써도 된다(마지막 묶음 뒤에도 기억은 남는다)",
+          code == 200 and calls == [] and again["query_info"]["result_cache"] == "hit")
+    code, body = post({**PRIO, "offset": 0, "page_token": token})
+    check("결과 기억 hit: offset 0이면 첫 묶음, 남은 행이 있어 같은 표를 다시 준다",
+          code == 200 and calls == [] and ids(body) == want[:1000] and body["query_info"]["page_token"] == token
+          and body["query_info"]["next_offset"] == 1000, body["query_info"])
+    code, body = post({**PRIO, "offset": 5000, "page_token": token})
+    check("결과 기억 hit: 전체보다 큰 offset은 빈 결과, page_token null",
+          code == 200 and calls == [] and body["results"] == [] and body["query_info"]["page_token"] is None
+          and body["query_info"]["results_count"] == 1200, body["query_info"])
+
+    # 보낼 행 수 500: 0 → 500(hit, 같은 표) → 1000(hit, 표 null)
+    os.environ[MAX_ENV] = "500"
+    code, body = post(PRIO)
+    t500 = body["query_info"]["page_token"]
+    chunks = [ids(body)]
+    code, body = post({**PRIO, "offset": 500, "page_token": t500})
+    chunks.append(ids(body))
+    check("보낼 행 수 500, offset 500: hit, 남은 행이 있어 같은 표, next_offset 1000",
+          code == 200 and calls == [] and body["query_info"]["result_cache"] == "hit"
+          and body["query_info"]["page_token"] == t500 and body["query_info"]["next_offset"] == 1000, body["query_info"])
+    code, body = post({**PRIO, "offset": 1000, "page_token": t500})
+    chunks.append(ids(body))
+    check("보낼 행 수 500, offset 1000: hit, 마지막 200행, 표 null", code == 200 and calls == []
+          and body["query_info"]["page_token"] is None and len(chunks[-1]) == 200, body["query_info"])
+    check("보낼 행 수 500: 묶음을 이으면 정렬된 전체", sum(chunks, []) == want)
+    os.environ.pop(MAX_ENV, None)
+
+    # 조건이 다르면 같은 표라도 다시 검색(miss)하고 새 표를 준다
+    code, first = post(PRIO)
+    token = first["query_info"]["page_token"]
+    other_emb = list(EMB)
+    other_emb[7] = 0.02
+    for label, payload in (
+            ("임베딩 값 하나", {**PRIO, "embedding": other_emb}),
+            ("지역", {**PRIO, "sido": "6110000"}),
+            ("품종 코드 순서", {**PRIO, "breed_codes": ["DOG_MIXED", "DOG_MALTESE"]}),
+            ("품종 코드 없음", {"embedding": EMB, "animal_type": "개"}),
+            ("축종", {"embedding": EMB, "animal_type": "고양이", "breed_codes": ["CAT_MIXED"]}),
+            ("검색 개수(match_count)", {"embedding": EMB, "animal_type": "개", "match_count": 50})):
+        code, body = post({**payload, "offset": 1000, "page_token": token})
+        q = body["query_info"] if isinstance(body, dict) else {}
+        check(f"조건이 다르면 miss: {label} → 검색 함수를 부르고 result_cache miss",
+              code == 200 and len(calls) == 1 and q.get("result_cache") == "miss", (code, len(calls), q))
+        check(f"조건이 다르면 miss: {label} → 남은 행이 있으면 새 표, 없으면 null",
+              (q.get("page_token") not in (None, token)) if q.get("results_truncated") else q.get("page_token") is None, q)
+    code, body = post({**PRIO, "offset": 1000, "page_token": token})
+    check("조건이 다른 요청 뒤에도 원래 조건 + 원래 표는 hit", code == 200 and calls == [] and body["query_info"]["result_cache"] == "hit")
+    code, body = post({**PRIO, "sido": "", "offset": 1000, "page_token": token})
+    check("지역 빈 문자열은 지역 없음과 같은 조건(hit)", code == 200 and calls == [] and body["query_info"]["result_cache"] == "hit")
+    os.environ[RECENT_ENV] = "0"
+    code, body = post({**PRIO, "offset": 1000, "page_token": token})
+    check("결과를 바꾸는 서버 설정(그룹 최근순)이 바뀌면 miss", code == 200 and len(calls) == 1
+          and body["query_info"]["result_cache"] == "miss", body["query_info"])
+    os.environ.pop(RECENT_ENV, None)
+
+    # 모르는 표 → miss, 다시 검색해서 그 offset부터 준다. 남은 행이 없으면 표 null.
+    code, body = post({**PRIO, "offset": 1000, "page_token": "x" * 43})
+    check("모르는 표: miss, 검색 함수를 부른다, offset 1000부터, 마지막이라 표 null",
+          code == 200 and len(calls) == 1 and body["query_info"]["result_cache"] == "miss"
+          and ids(body) == want[1000:1200] and body["query_info"]["page_token"] is None, body["query_info"])
+    code, body = post({**PRIO, "offset": 0, "page_token": "y" * 200})
+    check("모르는 표(200글자) offset 0: miss, 남은 행이 있어 새 표", code == 200 and len(calls) == 1
+          and body["query_info"]["result_cache"] == "miss" and isinstance(body["query_info"]["page_token"], str)
+          and body["query_info"]["page_token"] != "y" * 200, body["query_info"])
+    code, body = post({**PRIO, "page_token": None})
+    check("page_token null은 없는 것과 같다(miss, 새 표)", code == 200 and len(calls) == 1
+          and body["query_info"]["result_cache"] == "miss" and body["query_info"]["page_token"])
+
+    # 만료(가짜 시계): 넣은 때부터 600초
+    cache_clock.now = 10000.0
+    code, body = post(PRIO)
+    token = body["query_info"]["page_token"]
+    cache_clock.now = 10599.0
+    code, body = post({**PRIO, "offset": 1000, "page_token": token})
+    check("만료 전(599초): hit", code == 200 and calls == [] and body["query_info"]["result_cache"] == "hit")
+    cache_clock.now = 10600.0
+    code, body = post({**PRIO, "offset": 1000, "page_token": token})
+    check("만료(600초): miss, 검색 함수를 부른다, 같은 행", code == 200 and len(calls) == 1
+          and body["query_info"]["result_cache"] == "miss" and ids(body) == want[1000:1200], body["query_info"])
+    os.environ[CACHE_TTL_ENV] = "30"
+    code, body = post(PRIO)
+    token = body["query_info"]["page_token"]
+    cache_clock.now += 31
+    code, body = post({**PRIO, "offset": 1000, "page_token": token})
+    check("만료 설정 30초: 31초 뒤 miss", code == 200 and len(calls) == 1 and body["query_info"]["result_cache"] == "miss")
+    os.environ.pop(CACHE_TTL_ENV, None)
+
+    # 개수 한도 1: 다른 검색을 하나 더 기억하면 앞의 것이 밀려난다
+    os.environ[CACHE_MAX_ENV] = "1"
+    code, body = post(PRIO)
+    token_a = body["query_info"]["page_token"]
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    token_b = body["query_info"]["page_token"]
+    code, body = post({**PRIO, "offset": 1000, "page_token": token_a})
+    check("한도 1: 밀려난 표는 miss", code == 200 and len(calls) == 1 and body["query_info"]["result_cache"] == "miss")
+    check("한도 1: 마지막 묶음 miss는 새로 기억하지 않는다(표 null)", body["query_info"]["page_token"] is None)
+    code, body = post({"embedding": EMB, "animal_type": "개", "offset": 1000, "page_token": token_b})
+    check("한도 1: 마지막에 기억한 표는 hit", code == 200 and calls == [] and body["query_info"]["result_cache"] == "hit"
+          and ids(body) == RT_IDS[1000:], body["query_info"])
+    os.environ.pop(CACHE_MAX_ENV, None)
+
+    # 남은 행이 없으면 기억하지 않는다: 행이 6개인 검색은 표 null
+    rows_to_return = FAKE_ROWS
+    code, body = post({"embedding": EMB, "animal_type": "개"})
+    check("남은 행이 없으면 표 null, result_cache miss", code == 200 and body["query_info"]["page_token"] is None
+          and body["query_info"]["result_cache"] == "miss", body["query_info"])
+    rows_to_return = RT_ROWS
+
+    # 잘못된 page_token → 400, 검색 함수를 부르지 않는다
+    for label, value in (("숫자", 123), ("빈 문자열", ""), ("201글자", "x" * 201), ("목록", ["a"]), ("true", True),
+                         ("사전", {"a": 1})):
+        code, body = post({**PRIO, "offset": 1000, "page_token": value})
+        check(f"page_token 400, 검색 안 함: {label}", code == 400 and not calls and isinstance(body, dict)
+              and body.get("error") == "page_token 형식이 올바르지 않습니다.", (code, body, len(calls)))
+    code, body = post({**PRIO, "embedding": [0.1] * 10, "page_token": "x" * 43})
+    check("표가 있어도 임베딩 검사는 그대로(400)", code == 400 and not calls)
+    code, body = post({**PRIO, "offset": -1, "page_token": "x" * 43})
+    check("표가 있어도 offset 검사는 그대로(400)", code == 400 and not calls)
+
+    # 만료 0 → 기능 끔: 표 null, result_cache off, 표를 보내도 검색한다
+    code, body = post(PRIO)
+    live_token = body["query_info"]["page_token"]
+    os.environ[CACHE_TTL_ENV] = "0"
+    code, body = post(PRIO)
+    check("만료 0: result_cache off, 표 null, 결과는 같다", code == 200 and len(calls) == 1
+          and body["query_info"]["result_cache"] == "off" and body["query_info"]["page_token"] is None
+          and ids(body) == want[:1000], body["query_info"])
+    code, body = post({**PRIO, "offset": 1000, "page_token": live_token})
+    check("만료 0: 표를 보내도 검색한다(off)", code == 200 and len(calls) == 1 and body["query_info"]["result_cache"] == "off"
+          and ids(body) == want[1000:1200] and body["query_info"]["page_token"] is None, body["query_info"])
+    os.environ.pop(CACHE_TTL_ENV, None)
+
+    # 설정 오류 → 500, 검색 안 함 (응답에 설정 값을 넣지 않는다)
+    for label, name, value in (("만료 숫자 아님", CACHE_TTL_ENV, "abc"), ("만료 음수", CACHE_TTL_ENV, "-1"),
+                               ("만료 소수", CACHE_TTL_ENV, "1.5"), ("만료 상한 초과", CACHE_TTL_ENV, "86401"),
+                               ("만료 전각 숫자", CACHE_TTL_ENV, "６００"),
+                               ("개수 0", CACHE_MAX_ENV, "0"), ("개수 상한 초과", CACHE_MAX_ENV, "1001"),
+                               ("개수 숫자 아님", CACHE_MAX_ENV, "many")):
+        for other in (CACHE_TTL_ENV, CACHE_MAX_ENV):
+            os.environ.pop(other, None)
+        os.environ[name] = value
+        for payload in (PRIO, {**PRIO, "offset": 1000, "page_token": "x" * 43}):
+            code, body = post(payload)
+            check(f"결과 기억 설정 오류 500, 검색 안 함: {label}{' (표 있음)' if 'page_token' in payload else ''}",
+                  code == 500 and not calls and isinstance(body, dict) and "error" in body and value not in body["error"],
+                  (code, body, len(calls)))
+    for other in (CACHE_TTL_ENV, CACHE_MAX_ENV):
+        os.environ.pop(other, None)
+    for label, name, value in (("만료 상한 86400", CACHE_TTL_ENV, "86400"), ("만료 공백", CACHE_TTL_ENV, "  "),
+                               ("개수 1000", CACHE_MAX_ENV, "1000"), ("개수 빈 값", CACHE_MAX_ENV, "")):
+        os.environ[name] = value
+        code, body = post(PRIO)
+        check(f"결과 기억 설정 허용: {label}", code == 200 and body["query_info"]["result_cache"] == "miss"
+              and body["query_info"]["page_token"], body.get("query_info") if isinstance(body, dict) else body)
+        os.environ.pop(name, None)
+
+    # 검색이 오류로 끝나면 기억하지 않는다
+    def failing_search(**kwargs):
+        calls.append(kwargs)
+        raise RuntimeError("db down")
+
+    backend.reset_public_search_result_cache()
+    backend.clip_service.search_public_api_by_embedding_siglip2 = failing_search
+    code, body = post(PRIO)
+    backend.clip_service.search_public_api_by_embedding_siglip2 = fake_search
+    check("검색 오류: 500, 아무것도 기억하지 않는다", code == 500 and len(backend._public_search_result_cache) == 0,
+          (code, body))
+finally:
+    for name in CACHE_ENVS:
+        os.environ.pop(name, None)
+    backend.clip_service.search_public_api_by_embedding_siglip2 = fake_search
+    backend._public_search_result_cache_clock = original_cache_clock
+    backend.reset_public_search_result_cache()
+    backend.logger.removeHandler(info_capture)
 rows_to_return = FAKE_ROWS
 
 code, body = post({"embedding": EMB, "animal_type": "개"})
