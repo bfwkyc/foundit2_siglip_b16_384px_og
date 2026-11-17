@@ -25,6 +25,10 @@ DB 조건과 파이썬 안전장치가 다르게 판정할 수 있는 값(proces
 그룹 안 최근 발견순 행 수(2026-11-15, 2026-11-17 기본값 바꿈): read_group_recent_top()이
 PUBLIC_SEARCH_GROUP_RECENT_TOP을 읽는다. 없거나 비면 None(그룹 전체를 발견일(happendt) 최근순, 새 기본값),
 N이면 유사도 앞 N행만 최근순(2026-11-15 동작), 0이면 끈다(breed_priority.py).
+
+더 불러오기 결과 기억(2026-11-18): read_result_cache_ttl_seconds()·read_result_cache_max_entries()가
+PUBLIC_SEARCH_RESULT_CACHE_TTL_SECONDS(기본 600, 0이면 끔)·PUBLIC_SEARCH_RESULT_CACHE_MAX_ENTRIES(기본 10)를 읽는다
+(search_result_cache.py).
 """
 from __future__ import annotations
 
@@ -50,6 +54,13 @@ MAX_RESULTS_LIMIT = 100000
 GROUP_RECENT_TOP_ENV = "PUBLIC_SEARCH_GROUP_RECENT_TOP"
 DEFAULT_GROUP_RECENT_TOP = None
 GROUP_RECENT_TOP_LIMIT = 10000
+# 더 불러오기 결과 기억(2026-11-18, 기획 261118_더불러오기_결과기억_기획.md 2절). 만료 초(0이면 끔)와 기억할 검색 개수.
+RESULT_CACHE_TTL_ENV = "PUBLIC_SEARCH_RESULT_CACHE_TTL_SECONDS"
+DEFAULT_RESULT_CACHE_TTL_SECONDS = 600
+RESULT_CACHE_TTL_LIMIT = 86400
+RESULT_CACHE_MAX_ENTRIES_ENV = "PUBLIC_SEARCH_RESULT_CACHE_MAX_ENTRIES"
+DEFAULT_RESULT_CACHE_MAX_ENTRIES = 10  # 2026-11-18: 5,047행 한 개 약 13.6 MiB(실측). 행은 많아야 10,000(match_count 상한)이라 최악 약 270 MiB
+RESULT_CACHE_MAX_ENTRIES_LIMIT = 1000
 # 옛 두 스위치는 2026-11-15부터 기본 끔. 이 값이면 켠다(앞뒤 공백·대소문자 무시). 그 밖의 값(빈 값 포함)은 끔.
 ON_VALUES = {"1", "true", "on", "yes"}
 OFF_VALUES = {"0", "false", "off", "no"}  # 예전 이름 유지(다른 곳에서 읽을 수 있어 남김)
@@ -248,6 +259,38 @@ def read_group_recent_top(environ=None) -> int | None:
     if value > GROUP_RECENT_TOP_LIMIT:
         raise FilterConfigError(f"{GROUP_RECENT_TOP_ENV} must be at most {GROUP_RECENT_TOP_LIMIT}")
     return value
+
+
+def _read_whole_number(environ, name: str, default: int, minimum: int, maximum: int) -> int:
+    """키가 없거나 빈 값(공백만)이면 default. minimum~maximum의 정수(ASCII 숫자만, 부호·소수·밑줄 없음)가 아니면 FilterConfigError."""
+    source = os.environ if environ is None else environ
+    raw = source.get(name)
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        return default
+    if not (text.isascii() and text.isdigit()):
+        raise FilterConfigError(f"{name} must be a whole number")
+    value = int(text)
+    if not minimum <= value <= maximum:
+        raise FilterConfigError(f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
+def read_result_cache_ttl_seconds(environ=None) -> int:
+    """PUBLIC_SEARCH_RESULT_CACHE_TTL_SECONDS(기본 600초 = 10분): 더 불러오기용 결과 기억의 만료(2026-11-18).
+
+    없거나 빈 값이면 600. `0`이면 기능을 끈다(기본값이 아니라 "끔"). 0~86400의 정수가 아니면 FilterConfigError(검색 라우트는 500).
+    """
+    return _read_whole_number(environ, RESULT_CACHE_TTL_ENV, DEFAULT_RESULT_CACHE_TTL_SECONDS, 0, RESULT_CACHE_TTL_LIMIT)
+
+
+def read_result_cache_max_entries(environ=None) -> int:
+    """PUBLIC_SEARCH_RESULT_CACHE_MAX_ENTRIES(기본 10): 한꺼번에 기억할 검색 개수(2026-11-18). 넘치면 오래 안 쓴 것부터 버린다.
+
+    없거나 빈 값이면 10. 1~1000의 정수가 아니면 FilterConfigError(검색 라우트는 500). 끄려면 만료를 0으로 둔다.
+    """
+    return _read_whole_number(environ, RESULT_CACHE_MAX_ENTRIES_ENV, DEFAULT_RESULT_CACHE_MAX_ENTRIES, 1,
+                              RESULT_CACHE_MAX_ENTRIES_LIMIT)
 
 
 def postgrest_filter_groups(settings: dict, today: str) -> list[str]:

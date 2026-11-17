@@ -441,7 +441,8 @@ function App() {
   // 서버에서 offset번째부터 다음 묶음을 받아 지금 결과 뒤에 붙인다(2026-11-17, 기획 8절).
   // 같은 검색 조건(publicSearchParamsRef)을 그대로 보내고, 보는 쪽 번호는 그대로 둔다(쪽 수만 는다).
   // 응답이 오기 전에 새 검색을 했거나 결과가 지워졌으면(세대 값이 달라짐) 응답을 버린다.
-  const loadMorePublicResults = async (offset) => {
+  // pageToken(2026-11-18): 직전 응답의 query_info.page_token. 서버가 기억해 둔 결과에서 바로 잘라 준다.
+  const loadMorePublicResults = async (offset, pageToken) => {
     const params = publicSearchParamsRef.current;
     if (!params || loadMoreInFlightRef.current) return;
     if (!Number.isInteger(offset) || offset <= 0) return;
@@ -457,6 +458,7 @@ function App() {
         params.animalType,
         params.breedCodes,
         offset,
+        pageToken,
       );
       if (generation !== publicSearchGenerationRef.current) return;
       if (!rawResults || !Array.isArray(rawResults.results)) {
@@ -472,7 +474,7 @@ function App() {
     } catch (err) {
       console.error("공공 DB 검색 더 불러오기 실패:", err);
       if (generation !== publicSearchGenerationRef.current) return;
-      setLoadMoreError({ offset });
+      setLoadMoreError({ offset, pageToken });
     } finally {
       if (generation === publicSearchGenerationRef.current) {
         loadMoreInFlightRef.current = false;
@@ -496,7 +498,7 @@ function App() {
       Number.isInteger(nextOffset) &&
       !loadMoreInFlightRef.current
     ) {
-      loadMorePublicResults(nextOffset);
+      loadMorePublicResults(nextOffset, publicQueryInfo.page_token);
     }
     setCurrentPage(pageNumber);
     // 페이지 변경 시 검색 결과 섹션으로 스크롤 (애니메이션 제거)
@@ -1388,7 +1390,10 @@ function App() {
                         type="button"
                         className="public-load-more-retry"
                         onClick={() =>
-                          loadMorePublicResults(publicQueryInfo.next_offset)
+                          loadMorePublicResults(
+                            publicQueryInfo.next_offset,
+                            publicQueryInfo.page_token,
+                          )
                         }
                       >
                         다음 결과 더 불러오기
@@ -1404,7 +1409,10 @@ function App() {
                         type="button"
                         className="public-load-more-retry"
                         onClick={() =>
-                          loadMorePublicResults(loadMoreError.offset)
+                          loadMorePublicResults(
+                            loadMoreError.offset,
+                            loadMoreError.pageToken,
+                          )
                         }
                       >
                         다시 시도

@@ -24,6 +24,7 @@ from postgrest.exceptions import APIError
 import prompt_catalog as pc
 import breed_priority as bp
 import public_filters as pf
+import search_result_cache as src
 import image_proxy_guard as igp
 import user_image_io as uio
 from breed_classifier import get_breed_classifier, get_breed_classifier_status
@@ -79,6 +80,33 @@ UNIQUE_VIOLATION = '23505'
 PUBLIC_SEARCH_MAX_MATCH_COUNT = 10000
 # 공공 검색 요청의 offset(정렬 뒤 몇 번째 행부터 보낼지) 상한(2026-11-17, 마지막 쪽에서 더 불러오기).
 PUBLIC_SEARCH_MAX_OFFSET = 100000
+# 더 불러오기용 쪽 표(page_token) 글자 수 상한(2026-11-18). 서버가 만드는 표는 43글자다.
+PUBLIC_SEARCH_MAX_PAGE_TOKEN_LENGTH = 200
+
+# 더 불러오기 결과 기억(2026-11-18, 기획 261118_더불러오기_결과기억_기획.md 2절). 프로세스 하나에 하나만 둔다.
+# 설정(만료·개수)은 다른 검색 설정처럼 요청마다 읽고, 값이 바뀌면 새로 만든다(기억은 비워진다. 그래도 "miss"로 다시 검색하므로
+# 동작은 맞다). 시험은 _public_search_result_cache_clock을 바꾸고 reset_public_search_result_cache()로 비운다.
+_public_search_result_cache = None
+_public_search_result_cache_lock = threading.Lock()
+_public_search_result_cache_clock = time.monotonic
+
+
+def get_public_search_result_cache(ttl_seconds, max_entries):
+    """지금 설정에 맞는 결과 기억 저장소. 설정이 바뀌었으면 새로 만든다."""
+    global _public_search_result_cache
+    with _public_search_result_cache_lock:
+        cache = _public_search_result_cache
+        if cache is None or cache.ttl_seconds != ttl_seconds or cache.max_entries != max_entries:
+            cache = src.ResultCache(ttl_seconds, max_entries, clock=_public_search_result_cache_clock)
+            _public_search_result_cache = cache
+        return cache
+
+
+def reset_public_search_result_cache():
+    """기억을 버린다(시험용). 다음 요청이 지금 설정·시계로 새로 만든다."""
+    global _public_search_result_cache
+    with _public_search_result_cache_lock:
+        _public_search_result_cache = None
 
 # SigLIP 1 CLIPService singleton is imported from clip_service (Supabase 연결용, SigLIP 1 모델은 롤백 때만).
 siglip2_service_instance = None
@@ -445,6 +473,12 @@ def search_public_animals():
     animal_type = data.get('animal_type') # '축종' 필터 파라미터 추가
     configured_threshold = os.getenv('SIGLIP2_MATCH_THRESHOLD', '0.1')
     match_count = data.get('match_count', PUBLIC_SEARCH_MAX_MATCH_COUNT) # match_count 기본값은 10000
+    # 2026-11-18 독립 검토: 결과 기억이 생기면서 받은 행을 10분 동안 들고 있으므로, 요청이 고른 개수가 메모리를 정하지 않게
+    # 정수(bool 아님)만 받고 상한(PUBLIC_SEARCH_MAX_MATCH_COUNT)으로 자른다. 화면은 이 값을 보내지 않는다.
+    if isinstance(match_count, bool) or not isinstance(match_count, int) or match_count < 1:
+        logger.warning("Search public animals: invalid match_count: %r", match_count)
+        return jsonify({'error': 'match_count는 1 이상의 정수여야 합니다.'}), 400
+    match_count = min(match_count, PUBLIC_SEARCH_MAX_MATCH_COUNT)
 
     # query_embedding 타입 확인 및 검증 강화
     if not isinstance(query_embedding, list):
@@ -481,6 +515,14 @@ def search_public_animals():
     if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= PUBLIC_SEARCH_MAX_OFFSET:
         logger.warning("Search public animals: invalid offset: %r", offset)
         return jsonify({'error': f'offset은 0 이상 {PUBLIC_SEARCH_MAX_OFFSET} 이하의 정수여야 합니다.'}), 400
+
+    # 쪽 표(2026-11-18, 결과 기억): 없거나 null이면 쓰지 않는다. 1~200글자 문자열이 아니면 DB를 부르기 전에 400.
+    # 서버가 모르는 표(만료·재시작·한도로 밀림)는 오류가 아니라 "miss"로 다시 검색한다.
+    page_token = data.get('page_token')
+    if page_token is not None and (
+            not isinstance(page_token, str) or not 1 <= len(page_token) <= PUBLIC_SEARCH_MAX_PAGE_TOKEN_LENGTH):
+        logger.warning("Search public animals: invalid page_token (type=%s)", type(page_token).__name__)
+        return jsonify({'error': 'page_token 형식이 올바르지 않습니다.'}), 400
 
     # 품종 우선순위(기획 §10.2~10.3): breed_codes는 [사용자가 고른 품종, AI 후보…] 순서다.
     # 없거나 빈 목록이면 우선순위 없이 지금 방식(축종·지역 조건 안에서 이미지 유사도순)으로 검색한다.
@@ -540,11 +582,73 @@ def search_public_animals():
         logger.error("Invalid public search group recent-top configuration: %s", error)
         return jsonify({'error': '서버의 공공 검색 품종 그룹 정렬 설정이 올바르지 않습니다.'}), 500
 
+    # 더 불러오기 결과 기억 설정(2026-11-18). 잘못되면 위 설정과 같이 500.
+    try:
+        cache_ttl_seconds = pf.read_result_cache_ttl_seconds()
+        cache_max_entries = pf.read_result_cache_max_entries()
+    except pf.FilterConfigError as error:
+        logger.error("Invalid public search result cache configuration: %s", error)
+        return jsonify({'error': '서버의 공공 검색 결과 기억 설정이 올바르지 않습니다.'}), 500
+    result_cache = get_public_search_result_cache(cache_ttl_seconds, cache_max_entries)
+
+    # 조건 지문: 쪽 표가 같아도 결과를 바꾸는 조건이 하나라도 다르면 기억을 쓰지 않는다.
+    # 임베딩·지역·축종·품종 코드에 더해, 같은 요청이라도 결과가 달라지는 값(검색 개수, 임계값, 숨기기·상태·그룹 정렬 설정)을 넣는다.
+    # 보낼 행 수(max_results)는 자르기에만 쓰므로 넣지 않는다. 임베딩 원본은 기억하지 않는다.
+    cache_entry = None
+    fingerprint = None
+    if result_cache.enabled:
+        fingerprint = src.make_fingerprint(query_embedding, sido_code, animal_type, breed_codes, extra={
+            'match_count': match_count,
+            'match_threshold': match_threshold,
+            'filter_settings': filter_settings,
+            'stale_days': stale_days,
+            'group_recent_top': group_recent_top,
+        })
+        if page_token is not None:
+            cache_entry = result_cache.get(page_token, fingerprint)
+    result_cache_state = 'off' if not result_cache.enabled else ('hit' if cache_entry is not None else 'miss')
+
     # 모델 차원 (SigLIP B/16 @384px는 768차원)
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
     # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
 
-    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}, offset: {offset}")
+    if cache_entry is not None:
+        # 기억이 있고 조건이 같다: DB 검색·숨기기·정렬·상태 코드를 건너뛰고 기억한 정렬 결과를 그대로 자른다.
+        # 오류가 나도 아래 검색 경로와 같은 JSON 오류로 답하도록 try 안에 둔다(2026-11-18 독립 검토).
+        try:
+            total_count = len(cache_entry.rows)
+            results = cache_entry.slice(offset, offset + max_results)
+            end_offset = offset + len(results)
+            results_truncated = end_offset < total_count
+            processing_time_ms = (time.time() - start_time) * 1000
+            logger.info(
+                f"Public animals search served from result cache in {processing_time_ms:.2f} ms "
+                f"(result_cache=hit, offset={offset}, returned={len(results)}, total={total_count})"
+            )
+            return jsonify({
+                'results': results,
+                'query_info': {
+                    **cache_entry.info,
+                    'breed_priority_counts': list(cache_entry.info.get('breed_priority_counts') or []),
+                    # 이 요청은 DB를 부르지 않았다(기억한 info에는 첫 검색의 쪽 수가 들어 있다). 칸이 있을 때만 0으로 바꿔
+                    # 응답 칸 모양은 DB 검색 때와 같게 둔다.
+                    **({'rpc_pages_fetched': 0} if 'rpc_pages_fetched' in cache_entry.info else {}),
+                    'returned_count': len(results),
+                    'results_truncated': results_truncated,
+                    'offset': offset,
+                    'next_offset': end_offset if results_truncated else None,
+                    'processing_time_ms': processing_time_ms,
+                    # 남은 행이 있을 때만 같은 표를 다시 준다.
+                    'page_token': page_token if results_truncated else None,
+                    'result_cache': 'hit',
+                }
+            })
+        except Exception as e:
+            logger.error(f"Error while serving public animals search from result cache: {e}")
+            logger.error(traceback.format_exc())
+            return jsonify({'error': f'검색 중 오류 발생: {str(e)}'}), 500
+
+    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}, offset: {offset}, result_cache: {result_cache_state}")
 
     try:
         # 숨길 행은 검색 RPC 요청의 PostgREST 조건으로 DB가 먼저 거른다(2026-11-14, 2026-11-15 규칙 바꿈).
@@ -603,10 +707,22 @@ def search_public_animals():
         # offset번째 행부터 max_results행만 보낸다(기획 5절 (c), 2026-11-17 offset 더함). 우선순위 정렬 뒤에 자르므로
         # 고른 품종 묶음이 먼저 남는다. results_count는 자르기 전 전체 개수, breed_priority_counts도 전체 목록 기준 그대로다.
         # results_truncated는 "이 묶음 뒤에 남은 행이 있다"는 뜻이다(offset 0이면 전과 같은 값).
+        all_results = results
         total_count = len(results)
         results = results[offset:offset + max_results]
         end_offset = offset + len(results)
         results_truncated = end_offset < total_count
+
+        # 결과 기억(2026-11-18): 남은 행이 있을 때만 자르기 전 정렬된 전체 행과 자르기 전 query_info를 기억하고 새 쪽 표를 준다
+        # (남은 행이 없으면 더 불러올 일이 없어 메모리를 쓰지 않는다). 검색이 오류로 끝나면 여기까지 오지 않으므로 기억하지 않는다.
+        new_page_token = None
+        if result_cache.enabled and results_truncated:
+            new_page_token = result_cache.put(fingerprint, all_results, {
+                **query_info,
+                'breed_priority_applied': bool(priority_groups),
+                'breed_priority_counts': list(breed_priority_counts),
+            })
+
         query_info['returned_count'] = len(results)
         query_info['results_truncated'] = results_truncated
         query_info['offset'] = offset
@@ -615,7 +731,8 @@ def search_public_animals():
         processing_time_ms = (time.time() - start_time) * 1000
         logger.info(
             f"Public animals search completed in {processing_time_ms:.2f} ms "
-            f"(priority_counts={breed_priority_counts}, offset={offset}, returned={len(results)}, total={total_count})"
+            f"(priority_counts={breed_priority_counts}, offset={offset}, returned={len(results)}, total={total_count}, "
+            f"result_cache={result_cache_state})"
         )
 
         # 묶음 이름·점수는 브라우저로 보내지 않는다(기획 §12.2). 우선순위 그룹별 행 수만 알린다.
@@ -626,6 +743,10 @@ def search_public_animals():
                 'processing_time_ms': processing_time_ms,
                 'breed_priority_applied': bool(priority_groups),
                 'breed_priority_counts': breed_priority_counts,
+                # 더 불러오기 때 같이 보낼 쪽 표(남은 행이 없거나 기능이 꺼져 있으면 null)와 기억 사용 여부
+                # ("miss" = DB에서 검색함, 첫 검색 포함. "off" = 기능 꺼짐. "hit"는 위 기억 경로에서만).
+                'page_token': new_page_token,
+                'result_cache': result_cache_state,
             }
         })
     except Exception as e:

@@ -119,6 +119,7 @@ export const searchPublicAnimals = async (
   animalType,
   breedCodes,
   offset,
+  pageToken,
 ) => {
   // const formData = new FormData(); // FormData를 사용하지 않음
   // formData.append('image', imageFile); // 이미지 파일 대신 임베딩 직접 전송
@@ -144,6 +145,12 @@ export const searchPublicAnimals = async (
   // 첫 요청(0)은 보내지 않아 예전 요청 모양과 같다. 양의 정수일 때만 싣는다.
   if (Number.isInteger(offset) && offset > 0) {
     payload.offset = offset;
+  }
+  // 결과 기억(2026-11-18, 기획 261118_더불러오기_결과기억_기획.md): 첫 응답의 query_info.page_token을 함께 보내면
+  // 서버는 기억해 둔 정렬 결과에서 바로 잘라 준다(DB를 다시 부르지 않음). 기억이 없으면 위 조건으로 다시 검색한다.
+  // 비어 있지 않은 문자열일 때만 싣는다.
+  if (typeof pageToken === "string" && pageToken.length > 0) {
+    payload.page_token = pageToken;
   }
 
   try {
