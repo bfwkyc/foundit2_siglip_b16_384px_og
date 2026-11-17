@@ -60,6 +60,24 @@ class FakeFormat:
         return self.code
 
 
+class FakeWarmup:
+    """데우기 실행기 대신 쓴다(실제 DB를 부르지 않는다). notes를 돌려주거나 error를 낸다."""
+
+    def __init__(self, notes=None, error: Exception | None = None, order: list | None = None):
+        self.notes = notes or []
+        self.error = error
+        self.calls = 0
+        self.order = order
+
+    def __call__(self):
+        self.calls += 1
+        if self.order is not None:
+            self.order.append("warmup")
+        if self.error is not None:
+            raise self.error
+        return list(self.notes)
+
+
 def _args(tmp_path, *extra):
     return sc.parse_args(["--log-dir", str(tmp_path / "logs"), "--lock", str(tmp_path / "collect.lock"), *extra])
 
@@ -69,10 +87,13 @@ def _history(tmp_path):
         return list(csv.DictReader(file))
 
 
-def _run(tmp_path, pages, *extra, format_code=0, api_total=1000):
-    """api_total 기본 1000: 1쪽(1,000마리)에서 목록이 끝난다. 여러 쪽을 시험할 때는 api_total을 늘린다."""
+def _run(tmp_path, pages, *extra, format_code=0, api_total=1000, warmup=None):
+    """api_total 기본 1000: 1쪽(1,000마리)에서 목록이 끝난다. 여러 쪽을 시험할 때는 api_total을 늘린다.
+    warmup을 주지 않으면 note가 없는 가짜 데우기를 쓴다(기본 실행기는 실제 DB를 부르므로 시험에서 쓰지 않는다)."""
     fake_pages, fake_format = FakePages(pages, api_total), FakeFormat(format_code)
-    code = sc.collect(_args(tmp_path, *extra), page_runner=fake_pages, format_runner=fake_format, now=lambda: FIXED_NOW)
+    fake_warmup = warmup if warmup is not None else FakeWarmup()
+    code = sc.collect(_args(tmp_path, *extra), page_runner=fake_pages, format_runner=fake_format, now=lambda: FIXED_NOW,
+                      warmup_runner=fake_warmup)
     return code, fake_pages, fake_format
 
 
@@ -298,12 +319,13 @@ def test_lock_contention_skips_and_records(tmp_path, capsys):
     lock_path = str(tmp_path / "collect.lock")
     holder = sc.try_lock(lock_path)   # 다른 수집이 잡고 있는 상황(같은 프로세스라도 다른 열린 파일이면 flock은 겹친다)
     assert holder is not None
+    warmup = FakeWarmup(["warm_dog=0.10s", "warm_cat=0.10s"])
     try:
-        code, pages, fmt = _run(tmp_path, {1: {"insert": 1000}})
+        code, pages, fmt = _run(tmp_path, {1: {"insert": 1000}}, warmup=warmup)
     finally:
         holder.close()
     assert code == 0
-    assert pages.calls == [] and fmt.calls == []
+    assert pages.calls == [] and fmt.calls == [] and warmup.calls == 0   # 건너뛴 차례에는 데우기도 하지 않는다
     rows = _history(tmp_path)
     assert len(rows) == 1 and rows[0]["note"] == "skipped_locked" and rows[0]["final_exit"] == "0" and rows[0]["pages_run"] == "0"
     assert "건너뜁니다" in capsys.readouterr().out
@@ -321,3 +343,173 @@ def test_lock_released_after_run(tmp_path):
 
 def test_default_page_runner_maps_bad_args_to_error():
     assert sc.default_page_runner(["--page", "0"]) == 1   # api_to_db.parse_args 오류(네트워크 없음)
+
+
+# ---- 데우기(기획 261117 §5)
+def test_warmup_notes_recorded_after_other_notes(tmp_path):
+    warmup = FakeWarmup(["warm_dog=0.42s", "warm_cat=0.31s"])
+    code, _, _ = _run(tmp_path, {1: {}}, format_code=1, warmup=warmup)
+    assert code == 0 and warmup.calls == 1
+    assert _history(tmp_path)[0]["note"] == "format_issues;warm_dog=0.42s;warm_cat=0.31s"
+
+
+def test_warmup_runs_after_format_check(tmp_path):
+    order: list[str] = []
+
+    class OrderedFormat(FakeFormat):
+        def __call__(self, argv):
+            order.append("format")
+            return super().__call__(argv)
+
+    fake_pages = FakePages({1: {}})
+    fake_format = OrderedFormat()
+
+    def page_runner(argv):
+        order.append("page")
+        return fake_pages(argv)
+
+    code = sc.collect(_args(tmp_path), page_runner=page_runner, format_runner=fake_format, now=lambda: FIXED_NOW,
+                      warmup_runner=FakeWarmup(["warm_dog=1.00s"], order=order))
+    assert code == 0
+    assert order == ["page", "format", "warmup"]
+
+
+@pytest.mark.parametrize("pages, format_code, expected_exit", [
+    ({1: {}}, 0, 0),
+    ({1: {"code": 1}}, 0, 1),
+    ({1: {"code": 2, "stopped": True}}, 0, 2),
+    ({1: {}}, 2, 2),
+])
+def test_warmup_failure_recorded_but_exit_unchanged(tmp_path, pages, format_code, expected_exit):
+    code, _, fmt = _run(tmp_path, pages, format_code=format_code, warmup=FakeWarmup(error=RuntimeError("boom; x=y")))
+    assert code == expected_exit and len(fmt.calls) == 1
+    row = _history(tmp_path)[0]
+    assert row["final_exit"] == str(expected_exit)
+    assert row["note"].split(";")[-1] == "warm=error:RuntimeError"   # 오류 문장은 note에 넣지 않는다
+
+
+def test_warmup_error_notes_do_not_change_exit(tmp_path):
+    code, _, _ = _run(tmp_path, {1: {}}, warmup=FakeWarmup(["warm_dog=error:57014", "warm_cat=0.31s"]))
+    assert code == 0
+    row = _history(tmp_path)[0]
+    assert row["final_exit"] == "0" and row["note"] == "warm_dog=error:57014;warm_cat=0.31s"
+
+
+def test_warmup_runs_in_check_mode(tmp_path):
+    warmup = FakeWarmup(["warm_dog=0.20s", "warm_cat=0.10s"])
+    code, pages, _ = _run(tmp_path, {1: {}}, "--check", warmup=warmup)
+    assert code == 0 and warmup.calls == 1 and all("--apply" not in call for call in pages.calls)
+    assert "warm_dog=0.20s" in _history(tmp_path)[0]["note"]
+
+
+class FakeAPIError(Exception):
+    def __init__(self, code):
+        super().__init__(f"canceling statement due to statement timeout ({code})")
+        self.code = code
+
+
+class FakeQuery:
+    """client.table(...)·client.rpc(...) 빌더 흉내. 부른 메서드를 기록하고 execute()에서 정해 둔 응답을 낸다."""
+
+    def __init__(self, client, kind, name, params=None):
+        self.client, self.kind, self.name, self.params = client, kind, name, params
+        self.ops: list[tuple] = []
+
+    def __getattr__(self, attr):
+        if attr == "not_":
+            self.ops.append(("not_",))
+            return self
+
+        def method(*args, **kwargs):
+            self.ops.append((attr, *args))
+            return self
+
+        return method
+
+    def execute(self):
+        self.client.executed.append(self)
+        response = self.client.respond(self)
+        if isinstance(response, Exception):
+            raise response
+        return type("Response", (), {"data": response})()
+
+
+class FakeClient:
+    def __init__(self, respond):
+        self.respond = respond
+        self.executed: list[FakeQuery] = []
+
+    def table(self, name):
+        return FakeQuery(self, "table", name)
+
+    def rpc(self, name, params):
+        return FakeQuery(self, "rpc", name, params)
+
+
+def _has_type_filter(query):
+    return any(op[0] == "eq" and op[1] == "upkindnm" for op in query.ops)
+
+
+def test_warm_up_calls_public_search_rpc_per_type():
+    dog_vec, cat_vec = [0.1] * 1152, [0.2] * 1152
+
+    def respond(query):
+        if query.kind == "table":
+            animal = next(op[2] for op in query.ops if op[0] == "eq")
+            return [{"image_embedding_siglip2": json.dumps(dog_vec if animal == "개" else cat_vec)}]   # DB는 글자로 준다
+        return [{"desertionno": "1", "similarity": 0.9}]
+
+    client = FakeClient(respond)
+    ticks = iter([10.0, 10.42, 20.0, 20.31])
+    notes = sc.warm_up(client, clock=lambda: next(ticks))
+    assert notes == ["warm_dog=0.42s", "warm_cat=0.31s"]
+    rpcs = [q for q in client.executed if q.kind == "rpc"]
+    assert [q.name for q in rpcs] == ["match_api_animal_data_siglip2"] * 2
+    assert rpcs[0].params == {"query_embedding": dog_vec, "match_threshold": 0.1, "match_count": 10000,
+                              "p_org_name_prefix": None, "p_animal_type": "개"}
+    assert rpcs[1].params["query_embedding"] == cat_vec and rpcs[1].params["p_animal_type"] == "고양이"
+    for q in rpcs:
+        assert ("select", "desertionno,similarity") in q.ops and ("range", 0, 9999) in q.ops
+    tables = [q for q in client.executed if q.kind == "table"]
+    assert all(q.name == "api_animal_data_siglip_b_16_384px" and _has_type_filter(q) for q in tables)
+    assert all(("order", "db_created_at") in [op[:2] for op in q.ops] and ("limit", 1) in q.ops for q in tables)
+
+
+def test_warm_up_one_type_failure_does_not_stop_the_other():
+    def respond(query):
+        if query.kind == "table":
+            return [{"image_embedding_siglip2": [0.1] * 1152}]
+        return FakeAPIError("57014") if query.params["p_animal_type"] == "개" else []
+
+    notes = sc.warm_up(FakeClient(respond), clock=iter([1.0, 1.5, 2.0, 2.25]).__next__)
+    assert notes[0] == "warm_dog=error:57014"
+    assert notes[1].startswith("warm_cat=") and notes[1].endswith("s") and "error" not in notes[1]
+
+
+def test_warm_up_falls_back_to_any_row_and_reports_missing_vector():
+    def respond(query):
+        if query.kind == "table":
+            if _has_type_filter(query):
+                return []                                   # 그 축종 행이 없음
+            return [{"image_embedding_siglip2": "[0.5, 0.5]"}]
+        return []
+
+    client = FakeClient(respond)
+    notes = sc.warm_up(client, clock=iter([0.0, 0.05, 1.0, 1.05]).__next__)
+    assert notes == ["warm_dog=0.05s", "warm_cat=0.05s"]
+    assert [q for q in client.executed if q.kind == "rpc"][0].params["query_embedding"] == [0.5, 0.5]
+
+    empty = FakeClient(lambda query: [] if query.kind == "table" else [{"x": 1}])
+    assert sc.warm_up(empty) == ["warm_dog=error:no_vector", "warm_cat=error:no_vector"]
+    assert not [q for q in empty.executed if q.kind == "rpc"]   # 벡터가 없으면 RPC를 부르지 않는다
+
+
+def test_note_error_code_and_format():
+    assert sc.note_error_code(FakeAPIError("57014")) == "57014"
+    assert sc.note_error_code(ValueError("secret=abc;x")) == "ValueError"
+    assert sc.note_error_code(FakeAPIError("a;b=c d,e")) == "abcde"
+    assert sc.note_error_code(FakeAPIError(None)) == "FakeAPIError"
+    assert sc.warmup_note("dog", 0.4199) == "warm_dog=0.42s"
+    assert sc.warmup_note("cat", error="57014") == "warm_cat=error:57014"
+    assert sc.parse_vector("[1, 2.5]") == [1.0, 2.5]
+    assert sc.parse_vector("not json") is None and sc.parse_vector(None) is None and sc.parse_vector([]) is None

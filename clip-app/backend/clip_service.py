@@ -19,7 +19,8 @@ import time
 import re
 import threading
 
-from rpc_paging import DEFAULT_PAGE_SIZE, fetch_all_pages
+from postgrest.exceptions import APIError
+from rpc_paging import DEFAULT_PAGE_SIZE, call_with_timeout_retry, fetch_all_pages
 import public_filters as pf
 
 logging.basicConfig(level=logging.INFO)
@@ -549,23 +550,35 @@ class CLIPService:
 
         # Supabase는 한 번에 PUBLIC_SEARCH_PAGE_SIZE(Max Rows)행까지만 주므로 쪽 단위로 이어서 받는다.
         # 순서를 (유사도 내림차순, desertionno)로 고정해야 동점 행이 쪽 사이에서 빠지거나 겹치지 않는다.
+        # DB 캐시가 식은 뒤 첫 요청이 8초 제한(57014)에 걸리는 일이 있어, 그때만 같은 쪽을 한 번 더 부른다
+        # (기획 261117_검색_시간초과_기획.md 1단계). 첫 시도가 데이터를 메모리에 올려 두 번째는 대개 빠르다.
         pages_fetched = 0
 
         def fetch_page(start: int, end: int):
             nonlocal pages_fetched
             pages_fetched += 1
-            builder = pf.apply_search_request_options(
-                self.supabase.rpc(rpc_function_name, params),
-                or_filters=or_filters,
-                select_columns=select_columns,
-            )
-            return (
-                builder
-                .order("similarity", desc=True)
-                .order("desertionno")
-                .range(start, end)
-                .execute()
-                .data
+
+            def request_page():
+                builder = pf.apply_search_request_options(
+                    self.supabase.rpc(rpc_function_name, params),
+                    or_filters=or_filters,
+                    select_columns=select_columns,
+                )
+                return (
+                    builder
+                    .order("similarity", desc=True)
+                    .order("desertionno")
+                    .range(start, end)
+                    .execute()
+                    .data
+                )
+
+            return call_with_timeout_retry(
+                request_page,
+                retries=1,
+                exc_types=(APIError,),
+                logger=logger,
+                label="Public search RPC",
             )
 
         results = fetch_all_pages(fetch_page, params["match_count"], PUBLIC_SEARCH_PAGE_SIZE)

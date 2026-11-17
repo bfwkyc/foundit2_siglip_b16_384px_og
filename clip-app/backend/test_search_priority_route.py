@@ -504,25 +504,37 @@ clip_service_module.PUBLIC_SEARCH_PAGE_SIZE = 1000
 
 
 class FakeRpcServer:
-    def __init__(self, total):
+    def __init__(self, total, error_codes=None):
         self.rows = [{"desertionno": f"d{i:05d}", "similarity": 1 - i / 100000} for i in range(total)]
         self.requests = []
+        # 쪽 시작 위치(offset) → 차례로 낼 PostgreSQL 오류 코드 목록. 다 쓰면 정상 응답.
+        self.error_codes = {offset: list(codes) for offset, codes in (error_codes or {}).items()}
 
     def handle(self, request):
         self.requests.append(request)
         offset = int(request.url.params["offset"])
         limit = int(request.url.params["limit"])
+        pending = self.error_codes.get(offset)
+        if pending:
+            code = pending.pop(0)
+            # PostgREST 오류 본문 모양(네 칸 모두 있음). 57014는 HTTP 500으로 온다.
+            return httpx.Response(500, json={"code": code, "details": None, "hint": None,
+                                             "message": "canceling statement due to statement timeout"})
         return httpx.Response(200, json=self.rows[offset:offset + limit])
 
 
-def run_real_search(total, **options):
-    server = FakeRpcServer(total)
+def run_real_search(total, error_codes=None, **options):
+    server = FakeRpcServer(total, error_codes)
+    rows, info = call_real_search(server, **options)
+    return rows, info, server.requests
+
+
+def call_real_search(server, **options):
     postgrest_client = SyncPostgrestClient("http://fake.local/rest/v1")
     postgrest_client.session = httpx.Client(base_url="http://fake.local/rest/v1", transport=httpx.MockTransport(server.handle))
     fake_service = types.SimpleNamespace(supabase=postgrest_client, sido_map={})
     real_search = type(backend.clip_service).search_public_api_by_embedding_siglip2
-    rows, info = real_search(fake_service, query_embedding=EMB, animal_type="개", match_threshold=0.1, match_count=10000, **options)
-    return rows, info, server.requests
+    return real_search(fake_service, query_embedding=EMB, animal_type="개", match_threshold=0.1, match_count=10000, **options)
 
 
 rows, info, requests_sent = run_real_search(5)
@@ -581,6 +593,65 @@ try:
     check("빈 칸 이름은 거부", False)
 except ValueError:
     check("빈 칸 이름은 거부", True)
+
+# 9-1. 시간 초과(57014)면 같은 쪽을 한 번 다시 부른다 (2026-11-17, 기획 261117_검색_시간초과_기획.md 1단계)
+from postgrest.exceptions import APIError  # noqa: E402
+
+class RetryWarningCapture(logging.Handler):
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self.messages = []
+
+    def emit(self, record):
+        if "statement timeout" in record.getMessage():
+            self.messages.append(record.getMessage())
+
+
+service_warnings = RetryWarningCapture()
+clip_service_module.logger.addHandler(service_warnings)
+
+
+def run_expecting(total, error_codes, **options):
+    """(행, query_info, 요청들, 오류)를 돌려준다. 오류가 나면 행·query_info는 None."""
+    server = FakeRpcServer(total, error_codes)
+    try:
+        rows, info = call_real_search(server, **options)
+        return rows, info, server.requests, None
+    except APIError as exc:
+        return None, None, server.requests, exc
+
+
+service_warnings.messages.clear()
+rows, info, requests_sent, error = run_expecting(5, {0: ["57014"]}, or_filters=groups, select_columns=columns)
+check("57014 한 번 뒤 성공: 결과를 돌려준다", error is None and rows is not None and len(rows) == 5
+      and info["results_count"] == 5 and info["rpc_pages_fetched"] == 1, (error, info))
+check("57014 한 번 뒤 성공: 그 쪽 요청은 정확히 2번", len(requests_sent) == 2, len(requests_sent))
+check("다시 보낸 요청은 첫 요청과 같다(주소·본문·Prefer)", len(requests_sent) == 2
+      and str(requests_sent[0].url) == str(requests_sent[1].url) and requests_sent[0].content == requests_sent[1].content
+      and requests_sent[0].headers.get("prefer") == requests_sent[1].headers.get("prefer"))
+check("다시 시도 경고 1건, 벡터 값이 들어 있지 않다", len(service_warnings.messages) == 1
+      and "57014" in service_warnings.messages[0] and "Public search RPC" in service_warnings.messages[0]
+      and str(EMB[0]) not in service_warnings.messages[0], service_warnings.messages)
+
+service_warnings.messages.clear()
+rows, info, requests_sent, error = run_expecting(1500, {1000: ["57014"]})
+check("둘째 쪽만 57014 한 번: 1500행 모두, 요청 3번(둘째 쪽 2번)", error is None and len(rows) == 1500
+      and [r.url.params["offset"] for r in requests_sent] == ["0", "1000", "1000"] and info["rpc_pages_fetched"] == 2,
+      [r.url.params["offset"] for r in requests_sent])
+check("둘째 쪽 다시 시도: 행 순서·중복 없음", rows is not None and [r["desertionno"] for r in rows] == [f"d{i:05d}" for i in range(1500)])
+
+service_warnings.messages.clear()
+rows, info, requests_sent, error = run_expecting(5, {0: ["57014", "57014"]})
+check("57014 두 번: APIError(57014)를 낸다", isinstance(error, APIError) and str(error.code) == "57014", error)
+check("57014 두 번: 요청은 2번에서 멈춘다", len(requests_sent) == 2, len(requests_sent))
+check("57014 두 번: 경고는 다시 시도할 때 1건만", len(service_warnings.messages) == 1, service_warnings.messages)
+
+service_warnings.messages.clear()
+rows, info, requests_sent, error = run_expecting(5, {0: ["42883"]})
+check("다른 코드(42883): 다시 시도하지 않고 오류를 낸다", isinstance(error, APIError) and error.code == "42883"
+      and len(requests_sent) == 1 and service_warnings.messages == [], (error, len(requests_sent)))
+
+clip_service_module.logger.removeHandler(service_warnings)
 
 print(f"\n결과: {'모두 통과' if not failures else 'FAIL ' + str(failures)}")
 sys.exit(1 if failures else 0)

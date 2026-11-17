@@ -1,10 +1,10 @@
-"""rpc_paging.fetch_all_pages 단위 시험 (DB·네트워크 없음).
+"""rpc_paging.fetch_all_pages·call_with_timeout_retry 단위 시험 (DB·네트워크 없음).
 
 실행: cd clip-app/backend && .venv/bin/python test_rpc_paging.py   (실패가 있으면 종료 코드 1)
 """
 import sys
 
-from rpc_paging import fetch_all_pages
+from rpc_paging import call_with_timeout_retry, fetch_all_pages, is_statement_timeout
 
 failures = []
 
@@ -73,6 +73,121 @@ rows, calls = run(2000, 10000, page_size=1000, cap=500)
 check("서버 Max Rows가 쪽 크기보다 작으면 잘린다(환경 변수로 쪽 크기를 맞춰야 함)", len(rows) == 500)
 rows, calls = run(2000, 10000, page_size=500, cap=500)
 check("쪽 크기를 서버 Max Rows에 맞추면 모두 받는다", len(rows) == 2000, len(rows))
+
+# ── call_with_timeout_retry: 시간 초과(57014)면 같은 호출을 한 번 더 (2026-11-17) ──
+
+
+class CodedError(Exception):
+    """postgrest APIError처럼 code 속성을 가진 가짜 오류."""
+
+    def __init__(self, code):
+        super().__init__(f"code {code}")
+        self.code = code
+
+
+class OtherError(Exception):
+    pass
+
+
+class Flaky:
+    """앞의 오류들을 차례로 내고, 다 쓰면 value를 돌려준다."""
+
+    def __init__(self, errors, value="ok"):
+        self.errors = list(errors)
+        self.value = value
+        self.calls = 0
+
+    def __call__(self):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return self.value
+
+
+class FakeLogger:
+    def __init__(self):
+        self.warnings = []
+
+    def warning(self, fmt, *args):
+        self.warnings.append(fmt % args)
+
+
+def outcome(fn, **kwargs):
+    try:
+        return "value", call_with_timeout_retry(fn, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - 시험에서 어떤 오류가 났는지 본다
+        return "error", exc
+
+
+check("is_statement_timeout: 문자열 57014", is_statement_timeout(CodedError("57014")))
+check("is_statement_timeout: 숫자 57014도 문자열로 비교", is_statement_timeout(CodedError(57014)))
+check("is_statement_timeout: 다른 코드·코드 없음은 아니다",
+      not is_statement_timeout(CodedError("42883")) and not is_statement_timeout(CodedError(None))
+      and not is_statement_timeout(OtherError("57014")))
+
+fn = Flaky([])
+log = FakeLogger()
+check("성공하면 한 번만 부르고 로그 없음", outcome(fn, logger=log) == ("value", "ok") and fn.calls == 1 and log.warnings == [])
+
+fn = Flaky([CodedError("57014")], value=[1, 2])
+log = FakeLogger()
+check("57014 한 번 뒤 성공: 결과를 돌려주고 2번 부른다", outcome(fn, logger=log) == ("value", [1, 2]) and fn.calls == 2, fn.calls)
+check("다시 시도할 때 경고 1줄(코드·횟수만)", len(log.warnings) == 1 and "57014" in log.warnings[0]
+      and "(1/1)" in log.warnings[0] and log.warnings[0].startswith("RPC "), log.warnings)
+
+first, second = CodedError("57014"), CodedError("57014")
+fn = Flaky([first, second])
+kind, err = outcome(fn, logger=FakeLogger())
+check("57014 두 번: 두 번째 오류를 그대로 낸다(2번만 부른다)", kind == "error" and err is second and fn.calls == 2, (kind, fn.calls))
+
+fn = Flaky([CodedError("42883")])
+log = FakeLogger()
+kind, err = outcome(fn, logger=log)
+check("다른 코드(42883)는 다시 시도하지 않는다", kind == "error" and err.code == "42883" and fn.calls == 1 and log.warnings == [], fn.calls)
+
+fn = Flaky([OtherError("boom")])
+kind, err = outcome(fn)
+check("code 없는 오류는 다시 시도하지 않는다", kind == "error" and isinstance(err, OtherError) and fn.calls == 1)
+
+fn = Flaky([CodedError("57014")])
+kind, err = outcome(fn, exc_types=(OtherError,))
+check("exc_types가 아닌 오류는 57014여도 다시 시도하지 않는다", kind == "error" and fn.calls == 1)
+
+fn = Flaky([CodedError("57014")])
+kind, err = outcome(fn, retries=0)
+check("retries=0이면 다시 시도하지 않는다", kind == "error" and fn.calls == 1)
+
+fn = Flaky([CodedError("57014"), CodedError("57014")])
+log = FakeLogger()
+check("retries=2면 두 번까지 다시 시도한다", outcome(fn, retries=2, logger=log) == ("value", "ok") and fn.calls == 3
+      and len(log.warnings) == 2, (fn.calls, log.warnings))
+
+fn = Flaky([CodedError("57014")])
+check("logger가 없어도 다시 시도한다", outcome(fn) == ("value", "ok") and fn.calls == 2)
+
+fn = Flaky([CodedError("57014")])
+log = FakeLogger()
+outcome(fn, logger=log, label="Public search RPC")
+check("label이 경고 앞에 붙는다", log.warnings and log.warnings[0].startswith("Public search RPC hit statement timeout"), log.warnings)
+
+# fetch_all_pages와 함께: 둘째 쪽만 한 번 시간 초과
+source = Source(1500)
+timeouts_left = {(1000, 1999): 1}
+
+
+def page_with_one_timeout(start, end):
+    def request():
+        if timeouts_left.get((start, end), 0) > 0:
+            timeouts_left[(start, end)] -= 1
+            source.calls.append((start, end))
+            raise CodedError("57014")
+        return source(start, end)
+    return call_with_timeout_retry(request)
+
+
+rows = fetch_all_pages(page_with_one_timeout, 10000)
+check("쪽 받기 중 시간 초과 1번: 같은 범위를 다시 불러 행을 잃지 않는다",
+      [r["id"] for r in rows] == list(range(1500)) and source.calls == [(0, 999), (1000, 1999), (1000, 1999)], source.calls)
 
 print(f"\n결과: {'모두 통과' if not failures else 'FAIL ' + str(failures)}")
 sys.exit(1 if failures else 0)
