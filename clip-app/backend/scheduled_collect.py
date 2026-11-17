@@ -31,6 +31,20 @@ Windows 작업 스케줄러가 하루 1번(04:30) run_collect.ps1 → wsl -d Ubu
 - 쪽마다 처리 결과 JSON(되돌리기 목록)을 <log-dir>/<시작시각>_p<쪽>.json에 남긴다(api_to_db.py --log).
 - 받은 뒤 public_data_format_check.py(읽기 전용)를 돌려 <log-dir>/<시작시각>_format.json에 남긴다.
   쪽에서 오류·멈춤이 나도 형식 검사는 DB를 읽기만 하므로 그대로 돌린다.
+- 데우기(2026-11-17, 기획: 참고 문서/261117_검색_시간초과_기획.md §5): 형식 검사 뒤 공개 검색 RPC
+  (match_api_animal_data_siglip2, 앱과 같은 인자: match_threshold 0.1, match_count 10000, 지역 없음)를 개('개')·
+  고양이('고양이') 각 1번 부른다. 수집이 메모리(shared_buffers)에서 밀어낸 벡터를 다시 올려, 수집 직후 첫 공개 검색이
+  DB 시간 제한(8초, 57014)에 걸리지 않게 하려는 것이다. 읽기만 한다(점검 모드에서도 돈다).
+  · 질의 벡터: 그 축종(upkindnm)에서 db_created_at이 가장 늦은 행의 사진 1 SigLIP 2 벡터(image_embedding_siglip2).
+    그 축종 행이 없으면 아무 행의 벡터를 쓴다. 거리 계산은 축종의 모든 벡터를 읽으므로 어느 벡터든 데우는 양은 같고,
+    같은 축종 벡터를 쓰면 결과 수가 실제 검색과 비슷해진다.
+  · 받을 칸은 desertionno,similarity만, .range(0, 9999) 한 쪽(정렬 없음). 앱처럼 26칸을 받지 않아도 함수 안에서
+    행 전체와 벡터를 읽는 양은 같다.
+  · clip_service는 부르지 않는다: torch·transformers를 올리고, 생성자가 저장소 버킷이 없으면 만들 수 있어 읽기 전용이 아니다.
+    클라이언트는 public_data_format_check.make_client()로 만든다.
+  · CSV note에 축종마다 warm_dog=0.42s / warm_cat=error:57014 처럼 남긴다(RPC 호출 시간만 잰다).
+    클라이언트를 만들지 못하는 등 데우기 전체가 실패하면 warm=error:<예외 이름>.
+  · 데우기 실패는 종료 코드를 바꾸지 않고 다른 단계를 막지 않는다. 잠금이 겹쳐 건너뛴 차례에는 돌지 않는다.
 - 한 번 돌 때마다 <log-dir>/collect_history.csv에 요약 한 줄을 붙인다(없으면 머리글과 함께 만든다).
 
 승인 범위(기획 참고 문서/261114_공공데이터_정기수집_기획.md §5, 2026-11-15 "목록 끝까지, 안전 상한 15쪽, 행 지우기 없음"):
@@ -65,6 +79,14 @@ CSV_COLUMNS = [
     "stopped", "collect_exit", "format_exit", "final_exit", "note",
 ]
 COUNT_KEYS = ("inserted", "refreshed", "photo1_failed", "db_errors")
+
+# 데우기(기획 261117 §5): 앱의 공개 검색과 같은 RPC·인자로 축종마다 1번 부른다(읽기 전용).
+WARMUP_TABLE = "api_animal_data_siglip_b_16_384px"
+WARMUP_RPC = "match_api_animal_data_siglip2"
+WARMUP_TYPES = (("dog", "개"), ("cat", "고양이"))   # (note 이름, p_animal_type = upkindnm 값)
+WARMUP_VECTOR_COLUMN = "image_embedding_siglip2"
+WARMUP_MATCH_THRESHOLD = 0.1
+WARMUP_MATCH_COUNT = 10000
 
 
 # ----------------------------------------------------------------------------------------------
@@ -198,6 +220,20 @@ def build_skipped_row(started_at: str, apply: bool) -> dict:
     return row
 
 
+def note_error_code(error: BaseException) -> str:
+    """데우기 note에 넣을 짧은 오류 표시. PostgREST APIError면 그 code(예: 57014), 아니면 예외 이름.
+    CSV·note 구분 글자(; = , 줄바꿈 공백)는 지운다. 오류 문장은 넣지 않는다(비밀 값이 섞일 수 있다)."""
+    code = getattr(error, "code", None)
+    text = str(code) if code not in (None, "") else type(error).__name__
+    text = "".join(ch for ch in text if ch not in ";=,\r\n\t ")
+    return text[:40] or type(error).__name__
+
+
+def warmup_note(label: str, seconds: float | None = None, error: str | None = None) -> str:
+    """warm_dog=0.42s 또는 warm_dog=error:57014."""
+    return f"warm_{label}=error:{error}" if error is not None else f"warm_{label}={seconds:.2f}s"
+
+
 def redact(text: str) -> str:
     """오류 문장에서 비밀 값(.env의 키)을 지운다."""
     text = str(text)
@@ -268,8 +304,83 @@ def default_format_runner(argv: list[str]) -> int:
         return 2
 
 
-def collect(args, page_runner=default_page_runner, format_runner=default_format_runner, now=None) -> int:
-    """정기 수집 한 번. page_runner(argv)->코드, format_runner(argv)->코드는 시험에서 가짜로 바꿀 수 있다."""
+def parse_vector(value) -> list[float] | None:
+    """Supabase가 돌려준 vector 값(문자열 "[...]" 또는 목록)을 float 목록으로. 읽을 수 없으면 None."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if not isinstance(value, list) or not value:
+        return None
+    try:
+        return [float(x) for x in value]
+    except (TypeError, ValueError):
+        return None
+
+
+def pick_query_vector(client, animal_type: str) -> list[float] | None:
+    """데우기 질의 벡터: 그 축종에서 db_created_at이 가장 늦은 행의 사진 1 SigLIP 2 벡터, 없으면 아무 행의 것(읽기 전용)."""
+    for same_type in (True, False):
+        query = client.table(WARMUP_TABLE).select(WARMUP_VECTOR_COLUMN).not_.is_(WARMUP_VECTOR_COLUMN, "null")
+        if same_type:
+            query = query.eq("upkindnm", animal_type)
+        rows = query.order("db_created_at", desc=True).limit(1).execute().data or []
+        vector = parse_vector(rows[0].get(WARMUP_VECTOR_COLUMN)) if rows else None
+        if vector is not None:
+            return vector
+    return None
+
+
+def warm_up(client, clock=time.perf_counter) -> list[str]:
+    """공개 검색 RPC를 축종마다 1번 부르고(읽기 전용) note 목록을 돌려준다. 한 축종의 실패는 다음 축종을 막지 않는다."""
+    notes = []
+    for label, animal_type in WARMUP_TYPES:
+        try:
+            vector = pick_query_vector(client, animal_type)
+            if vector is None:
+                notes.append(warmup_note(label, error="no_vector"))
+                print(f"데우기 {label}: 질의 벡터가 없어 건너뜁니다.")
+                continue
+            params = {
+                "query_embedding": vector,
+                "match_threshold": WARMUP_MATCH_THRESHOLD,
+                "match_count": WARMUP_MATCH_COUNT,
+                "p_org_name_prefix": None,
+                "p_animal_type": animal_type,
+            }
+            start = clock()
+            rows = client.rpc(WARMUP_RPC, params).select("desertionno,similarity").range(0, WARMUP_MATCH_COUNT - 1).execute().data
+            seconds = clock() - start
+            notes.append(warmup_note(label, seconds))
+            print(f"데우기 {label}: {seconds:.2f}초, 결과 {len(rows or [])}행")
+        except Exception as error:  # noqa: BLE001  데우기 실패는 수집 결과에 영향을 주지 않는다
+            notes.append(warmup_note(label, error=note_error_code(error)))
+            print(redact(f"데우기 {label} 실패(종료 코드는 그대로): {type(error).__name__}: {error}"))
+    return notes
+
+
+def default_warmup_runner() -> list[str]:
+    """.env로 Supabase 클라이언트를 만들어 warm_up을 부른다(clip_service·모델을 올리지 않는다)."""
+    import public_data_format_check
+
+    return warm_up(public_data_format_check.make_client())
+
+
+def run_warmup(warmup_runner) -> list[str]:
+    """warmup_runner()를 부르고 note 목록을 돌려준다. 어떤 예외도 밖으로 내지 않는다."""
+    try:
+        notes = warmup_runner()
+        return [str(note) for note in notes or []]
+    except Exception as error:  # noqa: BLE001
+        print(redact(f"데우기 실패(종료 코드는 그대로): {type(error).__name__}: {error}"))
+        return [f"warm=error:{note_error_code(error)}"]
+
+
+def collect(args, page_runner=default_page_runner, format_runner=default_format_runner, now=None,
+            warmup_runner=default_warmup_runner) -> int:
+    """정기 수집 한 번. page_runner(argv)->코드, format_runner(argv)->코드, warmup_runner()->note 목록은
+    시험에서 가짜로 바꿀 수 있다."""
     started = (now or datetime.datetime.now)().astimezone()
     started_at = started.isoformat(timespec="seconds")
     stamp = started.strftime("%Y%m%d_%H%M%S")
@@ -314,8 +425,9 @@ def collect(args, page_runner=default_page_runner, format_runner=default_format_
 
         print("--- 형식 검사(읽기 전용) ---")
         format_exit = format_runner(["--json", str(log_dir / f"{stamp}_format.json")])
-        notes = build_notes(codes, page_logs, format_exit, max_pages_reached)
-        row = build_csv_row(started_at, time.monotonic() - clock, apply, codes, page_logs, format_exit, notes)
+        print("--- 데우기 검색(읽기 전용, 개·고양이 각 1번) ---")
+        notes = build_notes(codes, page_logs, format_exit, max_pages_reached) + run_warmup(warmup_runner)
+        row =build_csv_row(started_at, time.monotonic() - clock, apply, codes, page_logs, format_exit, notes)
         append_history(history, row)
         print(f"요약: {row}")
         print(f"기록: {history}")
