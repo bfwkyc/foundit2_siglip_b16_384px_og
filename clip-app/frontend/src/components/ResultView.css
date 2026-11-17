@@ -849,6 +849,52 @@ CSS만으로는 스크롤 위치에 따른 active 상태 동기화가 어려움.
   outline-offset: 2px;
 }
 
+/* 마지막 쪽에서 더 불러오기 상태(2026-11-17): 쪽 번호 아래 가운데.
+   글자색은 주변을 따르고, 오류 글만 기존 .error-message와 같은 빨강을 쓴다.
+   "다시 시도" 버튼은 정렬 버튼과 같은 강조색 테두리로 바탕·글자색을 직접 정해 어두운 화면에서도 같게 보인다. */
+.public-load-more-status,
+.public-load-more-error,
+.public-load-more-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  margin: 0 0 16px;
+  font-size: 14px;
+  text-align: center;
+}
+
+/* 상태 글 칸은 화면 읽기 프로그램 때문에 늘 두므로, 글이 없을 때는 자리를 차지하지 않게 한다. */
+.public-load-more-status:empty {
+  margin: 0;
+}
+
+.public-load-more-error span {
+  color: #d32f2f;
+  font-weight: 500;
+}
+
+.public-load-more-retry {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #1976d2;
+  border-radius: 999px;
+  background-color: #fff;
+  color: #1976d2;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.public-load-more-retry:hover {
+  background-color: #e3f2fd;
+}
+
+.public-load-more-retry:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
+}
+
 /* 로컬 검색 결과의 기존 모바일 레이아웃 보존 */
 @media (max-width: 768px) {
   .local-results-grid .result-item {

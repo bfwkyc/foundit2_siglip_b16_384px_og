@@ -51,12 +51,13 @@ const buildPublicImageUrl = (item) => {
 const formatCount = (count) =>
   String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
-// 검색 결과 제목. 서버는 앞에서부터 정해진 수(기본 1,000개)만 보낸다(2026-11-15, 기획 5절 (c)).
-// 잘렸으면(query_info.results_truncated) 전체 개수(results_count)와 받은 개수를 함께 보여 준다.
-// 고른 품종이 있으면(breed_priority_applied) 서버는 "추천 순"으로 둔 뒤 자른다(2026-11-15 사용자 결정):
-// 고른 품종을 먼저 두고, 품종마다 닮은 동물 앞 100개는 최근 발견일 순서로, 그 품종의 나머지는 닮은 순서로,
-// 다른 품종은 그 뒤에 닮은 순서로 둔다. 고른 품종이 없으면 닮은 순서 그대로다. 문구도 그렇게 쓴다.
-// 잘리지 않았거나 query_info가 없으면 예전 글자 그대로다.
+// 검색 결과 제목. 서버는 한 번에 정해진 수(기본 1,000개)만 보낸다(2026-11-15, 기획 5절 (c)).
+// 서버에 남은 행이 있으면(query_info.results_truncated) 전체 개수(results_count)와 지금까지 받은 개수를 함께 보여 준다.
+// 마지막 쪽으로 가면 다음 1,000개를 더 받아 뒤에 붙인다(2026-11-17 사용자 결정, 기획 8절).
+// 고른 품종이 있으면(breed_priority_applied) 서버 순서는 "추천 순"이다(2026-11-17 사용자 결정, 기획 8.2):
+// 고른 품종 묶음(최대 3개)을 먼저 두고 묶음마다 전체를 최근 발견 순으로, 다른 품종은 그 뒤에 닮은 순서로 둔다.
+// 고른 품종이 없으면 닮은 순서 그대로다. 문구도 실제 순서대로 쓴다.
+// 남은 행이 없거나 query_info가 없으면 예전 글자 그대로다.
 export const publicResultsHeading = (receivedCount, queryInfo) => {
   const total = queryInfo ? queryInfo.results_count : undefined;
   if (
@@ -66,16 +67,16 @@ export const publicResultsHeading = (receivedCount, queryInfo) => {
     total > receivedCount
   ) {
     const order = queryInfo.breed_priority_applied
-      ? "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에 두고"
+      ? "고른 품종·AI 추천 품종은 최근 발견 순, 다른 품종은 닮은 순서로"
       : "닮은 순서로";
-    return `검색 결과 ${formatCount(total)}개 (${order} 앞 ${formatCount(receivedCount)}개를 보여 드려요)`;
+    return `검색 결과 ${formatCount(total)}개 (${order} 앞 ${formatCount(receivedCount)}개를 보여 드려요. 마지막 쪽에서 더 불러와요)`;
   }
   return `검색 결과 (${receivedCount}개)`;
 };
 
 // 공공 검색 결과 정렬 고르기: 정렬 [추천 순 | 최근 발견 순] (2026-11-15 승인 시안, 같은 날 "닮은 순"→"추천 순")
 // 추천 순은 서버가 보낸 순서 그대로(위 publicResultsHeading 설명의 순서),
-// 최근 발견 순은 받은 목록을 발견일로 다시 늘어놓는다(서버를 다시 부르지 않는다).
+// 최근 발견 순은 지금까지 받은 행 전체(더 불러온 행 포함)를 발견일로 다시 늘어놓는다(서버를 다시 부르지 않는다).
 // 내부 값 이름(PUBLIC_SORT_SIMILARITY)은 그대로 둔다.
 const PUBLIC_SORT_OPTIONS = [
   { value: PUBLIC_SORT_SIMILARITY, label: "추천 순" },
@@ -83,10 +84,36 @@ const PUBLIC_SORT_OPTIONS = [
 ];
 
 // "추천 순" 버튼에 마우스를 올리면 나오는 짧은 설명. 서버가 품종 우선을 적용했는지에 따라 다르다.
+// 2026-11-17: 고른 품종 묶음 전체가 최근 발견 순이 되어 문구를 바꿨다(기획 8.2).
 export const recommendedSortTitle = (breedPriorityApplied) =>
   breedPriorityApplied
-    ? "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에"
+    ? "고른 품종·AI 추천 품종은 최근 발견 순, 다른 품종은 닮은 순서"
     : "닮은 순서";
+
+// 더 불러오기에 실패했을 때 쪽 번호 아래에 보이는 글(2026-11-17, 기획 8.2)
+const LOAD_MORE_ERROR_MESSAGE = "다음 결과를 불러오지 못했어요.";
+
+// 받은 행에 더 받은 행을 붙인다. 이미 받은 공고번호(desertionno)는 버린다(2026-11-17, 기획 8.2).
+// 두 요청 사이에 매일 수집이 돌면 서버 순서가 밀려 같은 행이 다시 올 수 있기 때문이다.
+// 공고번호가 없는 행은 비교할 수 없어 그대로 붙인다.
+export const appendNewPublicRows = (currentRows, moreRows) => {
+  const base = Array.isArray(currentRows) ? currentRows : [];
+  const seen = new Set(
+    base
+      .map((item) => item && item.desertionno)
+      .filter((no) => no !== undefined && no !== null),
+  );
+  const added = [];
+  (Array.isArray(moreRows) ? moreRows : []).forEach((item) => {
+    const no = item ? item.desertionno : undefined;
+    if (no !== undefined && no !== null) {
+      if (seen.has(no)) return;
+      seen.add(no);
+    }
+    added.push(item);
+  });
+  return added.length > 0 ? [...base, ...added] : base;
+};
 
 const PublicSortToggle = ({ value, onChange, breedPriorityApplied }) => (
   <div
@@ -280,6 +307,16 @@ function App() {
   const [processingTime, setProcessingTime] = useState(null);
   // 공공 검색 응답의 query_info(전체 개수·잘림 여부). 검색 결과와 같이 지운다.
   const [publicQueryInfo, setPublicQueryInfo] = useState(null);
+  // 마지막 쪽에서 더 불러오기(2026-11-17, 기획 8절).
+  // - publicSearchParamsRef: 지금 결과를 만든 검색 조건. 더 불러올 때 같은 검색을 그대로 다시 보낸다.
+  // - publicSearchGenerationRef: 새 검색·결과 지우기마다 1 늘린다. 더 불러오기 응답이 왔을 때 값이 달라졌으면 버린다.
+  // - loadMoreInFlightRef: 요청이 이미 나가 있으면 또 보내지 않는다(빠르게 두 번 눌러도 한 번만).
+  const publicSearchParamsRef = useRef(null);
+  const publicSearchGenerationRef = useRef(0);
+  const loadMoreInFlightRef = useRef(false);
+  const [isLoadingMorePublic, setIsLoadingMorePublic] = useState(false);
+  // 실패하면 { offset } — "다시 시도"가 같은 offset으로 다시 요청한다.
+  const [loadMoreError, setLoadMoreError] = useState(null);
   const [error, setError] = useState(null);
   const [uploadedImageInfo, setUploadedImageInfo] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -330,6 +367,12 @@ function App() {
     ? breedSelection.breed.breed_code
     : null;
   useEffect(() => {
+    // 나가 있는 더 불러오기 응답은 지운 결과의 것이므로 버린다.
+    publicSearchGenerationRef.current += 1;
+    publicSearchParamsRef.current = null;
+    loadMoreInFlightRef.current = false;
+    setIsLoadingMorePublic(false);
+    setLoadMoreError(null);
     setSearchResults(null);
     setPublicQueryInfo(null);
     setPublicSearchError(null);
@@ -395,8 +438,66 @@ function App() {
     };
   }, [isMobileMenuOpen]);
 
+  // 서버에서 offset번째부터 다음 묶음을 받아 지금 결과 뒤에 붙인다(2026-11-17, 기획 8절).
+  // 같은 검색 조건(publicSearchParamsRef)을 그대로 보내고, 보는 쪽 번호는 그대로 둔다(쪽 수만 는다).
+  // 응답이 오기 전에 새 검색을 했거나 결과가 지워졌으면(세대 값이 달라짐) 응답을 버린다.
+  const loadMorePublicResults = async (offset) => {
+    const params = publicSearchParamsRef.current;
+    if (!params || loadMoreInFlightRef.current) return;
+    if (!Number.isInteger(offset) || offset <= 0) return;
+    const generation = publicSearchGenerationRef.current;
+    loadMoreInFlightRef.current = true;
+    setIsLoadingMorePublic(true);
+    setLoadMoreError(null);
+    try {
+      const rawResults = await searchPublicAnimals(
+        params.embedding,
+        params.sido,
+        params.threshold,
+        params.animalType,
+        params.breedCodes,
+        offset,
+      );
+      if (generation !== publicSearchGenerationRef.current) return;
+      if (!rawResults || !Array.isArray(rawResults.results)) {
+        throw new Error("invalid load-more response");
+      }
+      const moreResults = rawResults.results.map((item) => ({
+        ...item,
+        imageUrl: buildPublicImageUrl(item),
+      }));
+      setSearchResults((previous) => appendNewPublicRows(previous, moreResults));
+      // next_offset이 다음 시작 번호로 바뀐다. 남은 행이 없으면 null이 되어 더 부르지 않는다.
+      setPublicQueryInfo(rawResults.query_info || null);
+    } catch (err) {
+      console.error("공공 DB 검색 더 불러오기 실패:", err);
+      if (generation !== publicSearchGenerationRef.current) return;
+      setLoadMoreError({ offset });
+    } finally {
+      if (generation === publicSearchGenerationRef.current) {
+        loadMoreInFlightRef.current = false;
+        setIsLoadingMorePublic(false);
+      }
+    }
+  };
+
   // 페이지 변경 핸들러 함수
+  // 마지막 쪽으로 가면(쪽 번호·"마지막"·"다음" 모두 여기를 지난다) 서버에 남은 행이 있을 때 다음 묶음을 부른다.
+  // 쪽은 바로 옮기고, 받아 오는 일은 뒤에서 한다(2026-11-17, 기획 8.2).
   const handlePageChange = (pageNumber) => {
+    const loadedPages = Array.isArray(searchResults)
+      ? Math.ceil(searchResults.length / itemsPerPage)
+      : 0;
+    const nextOffset = publicQueryInfo ? publicQueryInfo.next_offset : null;
+    if (
+      searchMode === "public" &&
+      loadedPages > 0 &&
+      pageNumber === loadedPages &&
+      Number.isInteger(nextOffset) &&
+      !loadMoreInFlightRef.current
+    ) {
+      loadMorePublicResults(nextOffset);
+    }
     setCurrentPage(pageNumber);
     // 페이지 변경 시 검색 결과 섹션으로 스크롤 (애니메이션 제거)
     if (resultsContainerRef.current) {
@@ -632,6 +733,22 @@ function App() {
     setCurrentPage(1); // 검색 시 첫 페이지로 리셋
     setPublicSortOrder(PUBLIC_SORT_SIMILARITY); // 새 검색은 추천 순부터
 
+    // 새 검색: 나가 있는 더 불러오기 응답은 버리고, 이 검색 조건을 기억해 더 불러올 때 그대로 쓴다(2026-11-17).
+    // 고른 품종이 있으면 [고른 품종, AI 후보…]로 결과 순서를 정한다. 없으면 빈 목록(축종 전체를 유사도순으로).
+    // 공공 검색의 축종 필터는 upkindnm('개'·'고양이'·'기타')으로 거른다.
+    const generation = ++publicSearchGenerationRef.current;
+    loadMoreInFlightRef.current = false;
+    setIsLoadingMorePublic(false);
+    setLoadMoreError(null);
+    const searchParams = {
+      embedding: uploadedImageInfo.embedding,
+      sido: selectedSido,
+      threshold: matchThreshold,
+      animalType: animalTypeOption.upkindnm,
+      breedCodes: breedSelection.priorityBreedCodes,
+    };
+    publicSearchParamsRef.current = searchParams;
+
     try {
       console.log("공공 DB 검색 호출:", {
         sido: selectedSido,
@@ -639,17 +756,18 @@ function App() {
         threshold: matchThreshold,
         // 임베딩 데이터는 너무 길 수 있으므로 직접 로깅하지 않음
       });
-      // uploadedImageInfo 객체 전체가 아닌 .embedding 필드만 전달
-      // 공공 검색의 축종 필터는 upkindnm('개'·'고양이'·'기타')으로 거른다.
+      // uploadedImageInfo 객체 전체가 아닌 .embedding 필드만 전달. 첫 요청은 offset을 보내지 않는다(0).
       const rawResults = await searchPublicAnimals(
-        uploadedImageInfo.embedding,
-        selectedSido,
-        matchThreshold,
-        animalTypeOption.upkindnm,
-        // 고른 품종이 있으면 [고른 품종, AI 후보…]로 결과 순서를 정한다. 없으면 빈 목록(축종 전체를 유사도순으로).
-        breedSelection.priorityBreedCodes,
+        searchParams.embedding,
+        searchParams.sido,
+        searchParams.threshold,
+        searchParams.animalType,
+        searchParams.breedCodes,
       );
       console.log("Raw public API search results from backend:", rawResults); // 백엔드 원본 결과 로깅 추가
+      // 기다리는 동안 결과가 지워졌으면(사진·축종·품종이 바뀜, 초기화) 이 응답은 지금 조건과 맞지 않아 버린다.
+      // 그렇지 않으면 기억한 검색 조건이 지워진 채 결과만 보여 더 불러오기가 멈춘다(2026-11-17).
+      if (generation !== publicSearchGenerationRef.current) return;
 
       if (
         rawResults &&
@@ -677,6 +795,7 @@ function App() {
       }
     } catch (err) {
       console.error("공공 DB 검색 중 오류 발생:", err);
+      if (generation !== publicSearchGenerationRef.current) return;
       let errorMessage = "공공 DB 검색 중 오류가 발생했습니다.";
       if (err.response && err.response.data && err.response.data.error) {
         errorMessage = err.response.data.error;
@@ -847,6 +966,12 @@ function App() {
     setPrimaryError(null);
     setSecondaryError(null);
     setUploadedImageInfo(null); // 업로드된 이미지 정보 초기화
+    // 나가 있는 검색·더 불러오기 응답은 버린다(2026-11-17).
+    publicSearchGenerationRef.current += 1;
+    publicSearchParamsRef.current = null;
+    loadMoreInFlightRef.current = false;
+    setIsLoadingMorePublic(false);
+    setLoadMoreError(null);
     setSearchResults(null);
     setPublicQueryInfo(null);
     setProcessingTime(null);
@@ -1244,6 +1369,48 @@ function App() {
                     onPageChange={handlePageChange}
                   />
                 )}
+                {/* 더 불러오기 상태: 쪽 번호 아래(2026-11-17, 기획 8.2). 실패해도 받은 결과는 그대로 둔다. */}
+                {/* 상태 글 칸은 늘 두고 글만 바꾼다. 글과 함께 나타나는 칸은 화면 읽기 프로그램이 읽지 않는 일이 있다. */}
+                {searchMode === "public" && (
+                  <p className="public-load-more-status" role="status">
+                    {isLoadingMorePublic ? "다음 결과를 불러오는 중…" : ""}
+                  </p>
+                )}
+                {/* 마지막 쪽인데 서버에 남은 행이 있고 불러오는 중이 아니면 버튼을 보인다. 받은 묶음이 모두 중복이라
+                    쪽이 늘지 않았거나, 쪽 번호가 하나뿐이라 쪽 번호가 숨겨진 때에도 더 불러올 수 있게(2026-11-17 독립 검토). */}
+                {searchMode === "public" &&
+                  currentPage >= totalPages &&
+                  Number.isInteger(publicQueryInfo?.next_offset) &&
+                  !isLoadingMorePublic &&
+                  !loadMoreError && (
+                    <div className="public-load-more-action">
+                      <button
+                        type="button"
+                        className="public-load-more-retry"
+                        onClick={() =>
+                          loadMorePublicResults(publicQueryInfo.next_offset)
+                        }
+                      >
+                        다음 결과 더 불러오기
+                      </button>
+                    </div>
+                  )}
+                {searchMode === "public" &&
+                  loadMoreError &&
+                  !isLoadingMorePublic && (
+                    <div className="public-load-more-error" role="alert">
+                      <span>{LOAD_MORE_ERROR_MESSAGE}</span>
+                      <button
+                        type="button"
+                        className="public-load-more-retry"
+                        onClick={() =>
+                          loadMorePublicResults(loadMoreError.offset)
+                        }
+                      >
+                        다시 시도
+                      </button>
+                    </div>
+                  )}
               </section>
             )}
 

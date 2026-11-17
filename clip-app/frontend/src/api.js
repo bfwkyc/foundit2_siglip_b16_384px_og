@@ -118,6 +118,7 @@ export const searchPublicAnimals = async (
   _clientThreshold,
   animalType,
   breedCodes,
+  offset,
 ) => {
   // const formData = new FormData(); // FormData를 사용하지 않음
   // formData.append('image', imageFile); // 이미지 파일 대신 임베딩 직접 전송
@@ -138,6 +139,11 @@ export const searchPublicAnimals = async (
   // 서버가 코드를 품종 묶음으로 바꿔 묶음 순서대로 결과를 다시 정렬한다. 점수·묶음 이름은 주고받지 않는다.
   if (Array.isArray(breedCodes) && breedCodes.length > 0) {
     payload.breed_codes = breedCodes;
+  }
+  // 더 불러오기(2026-11-17): 서버는 같은 검색을 다시 해 정렬한 뒤 offset번째부터 1,000개를 보낸다.
+  // 첫 요청(0)은 보내지 않아 예전 요청 모양과 같다. 양의 정수일 때만 싣는다.
+  if (Number.isInteger(offset) && offset > 0) {
+    payload.offset = offset;
   }
 
   try {
