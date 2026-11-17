@@ -45,3 +45,18 @@ test("품종 우선순위 코드는 있을 때만 검색 요청에 실린다", a
   await api.searchPublicAnimals(embedding, "", 0.1, "개");
   expect("breed_codes" in axios.post.mock.calls[0][1]).toBe(false);
 });
+
+// 마지막 쪽에서 더 불러오기(2026-11-17, 기획 8.2): offset은 양의 정수일 때만 싣는다(첫 요청 모양은 예전 그대로).
+test("검색 offset은 양의 정수일 때만 요청에 실린다", async () => {
+  const embedding = new Array(1152).fill(0.01);
+
+  await api.searchPublicAnimals(embedding, "", 0.1, "개", ["DOG_SHIBA"], 1000);
+  expect(axios.post.mock.calls[0][1].offset).toBe(1000);
+  expect(axios.post.mock.calls[0][1].breed_codes).toEqual(["DOG_SHIBA"]);
+
+  for (const offset of [undefined, null, 0, -1000, 1.5, "1000", true, NaN]) {
+    axios.post.mockClear();
+    await api.searchPublicAnimals(embedding, "", 0.1, "개", [], offset);
+    expect("offset" in axios.post.mock.calls[0][1]).toBe(false);
+  }
+});

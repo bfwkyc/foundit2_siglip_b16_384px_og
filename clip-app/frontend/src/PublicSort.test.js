@@ -1,6 +1,6 @@
 // 공공 검색 결과 정렬 고르기 시험: 정렬 [추천 순 | 최근 발견 순] (2026-11-15 승인 시안 "새 시안", 같은 날 "닮은 순"→"추천 순")
 // 서버 호출(./api)은 가짜로 바꾸고, 화면 동작만 본다.
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 
 // jsdom에는 TextEncoder가 없어 react-router가 불러올 때 멈춘다. 불러오기 전에 채워 넣는다.
 const { TextEncoder, TextDecoder } = require("util");
@@ -182,7 +182,7 @@ test("추천 순 설명: breed_priority_applied가 false면 닮은 순서", asyn
   expect(similarButton()).toHaveAttribute("title", "닮은 순서");
 });
 
-test("추천 순 설명: 품종 우선이 적용되면 고른 품종 먼저·최근 발견을 앞에", async () => {
+test("추천 순 설명: 품종 우선이 적용되면 고른 품종·AI 추천 품종은 최근 발견 순, 다른 품종은 닮은 순서", async () => {
   api.searchPublicAnimals.mockResolvedValue({
     results: serverRows,
     query_info: { results_count: 5, returned_count: 5, results_truncated: false, breed_priority_applied: true },
@@ -191,18 +191,18 @@ test("추천 순 설명: 품종 우선이 적용되면 고른 품종 먼저·최
   await search();
   expect(similarButton()).toHaveAttribute(
     "title",
-    "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에",
+    "고른 품종·AI 추천 품종은 최근 발견 순, 다른 품종은 닮은 순서",
   );
   // 버튼 이름은 그대로 "추천 순"(설명은 이름이 아니라 설명으로 읽힌다)
   expect(similarButton()).toHaveAccessibleDescription(
-    "고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에",
+    "고른 품종·AI 추천 품종은 최근 발견 순, 다른 품종은 닮은 순서",
   );
   expect(recentButton()).not.toHaveAttribute("title");
 });
 
 test("recommendedSortTitle", () => {
   const { recommendedSortTitle } = require("./App");
-  expect(recommendedSortTitle(true)).toBe("고른 품종을 먼저, 품종마다 닮은 동물 중 최근 발견을 앞에");
+  expect(recommendedSortTitle(true)).toBe("고른 품종·AI 추천 품종은 최근 발견 순, 다른 품종은 닮은 순서");
   expect(recommendedSortTitle(false)).toBe("닮은 순서");
   expect(recommendedSortTitle(undefined)).toBe("닮은 순서");
 });
@@ -282,4 +282,338 @@ test("결과가 지워졌다가(축종 변경) 다시 검색해도 추천 순부
   await search();
   expect(similarButton()).toHaveAttribute("aria-pressed", "true");
   expect(cardNames()).toEqual(["가", "나", "다", "라", "마"]);
+});
+
+// ---- 마지막 쪽에서 더 불러오기(2026-11-17, 기획 8.2) ----
+// 첫 묶음 40행(2쪽), 서버 전체 60행. 마지막 쪽(2쪽)으로 가면 offset 40으로 나머지를 부른다.
+// 뒤 행일수록 발견일이 최근이다(최근 발견 순이 더 받은 행까지 포함하는지 보려고).
+const chunkRows = (from, to) =>
+  Array.from({ length: to - from }, (_, i) => {
+    const n = from + i;
+    const month = String(1 + Math.floor(n / 28)).padStart(2, "0");
+    const day = String(1 + (n % 28)).padStart(2, "0");
+    return row(`r${n}`, `2026${month}${day}`, 0.9 - n / 1000);
+  });
+const names = (rows) => rows.map((r) => r.kindnm);
+const firstChunk = {
+  results: chunkRows(0, 40),
+  query_info: {
+    results_count: 60,
+    returned_count: 40,
+    offset: 0,
+    next_offset: 40,
+    results_truncated: true,
+    breed_priority_applied: false,
+  },
+};
+const secondChunk = (rows = chunkRows(40, 60)) => ({
+  results: rows,
+  query_info: {
+    results_count: 60,
+    returned_count: rows.length,
+    offset: 40,
+    next_offset: null,
+    results_truncated: false,
+    breed_priority_applied: false,
+  },
+});
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+const pageButton = (n) => screen.getByRole("button", { name: String(n) });
+const LOADING_TEXT = "다음 결과를 불러오는 중…";
+const LOAD_MORE_ERROR = "다음 결과를 불러오지 못했어요.";
+const FIRST_HEADING =
+  "검색 결과 60개 (닮은 순서로 앞 40개를 보여 드려요. 마지막 쪽에서 더 불러와요)";
+
+test("마지막 쪽으로 가면 같은 검색 조건과 next_offset으로 다음 묶음을 불러와 뒤에 붙인다", async () => {
+  const more = deferred();
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    args[5] === 40 ? more.promise : Promise.resolve(firstChunk),
+  );
+  await pickPhotoAndOther();
+  await search();
+  expect(screen.getByRole("heading", { name: FIRST_HEADING })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "3" })).not.toBeInTheDocument();
+  // 첫 요청은 offset 없이 인자 5개(예전 요청 모양 그대로)
+  expect(api.searchPublicAnimals.mock.calls[0]).toEqual([EMBEDDING, "", 0.1, "기타", []]);
+
+  // "다음"으로 2쪽(마지막 쪽)에 가면 쪽은 바로 옮기고 뒤에서 부른다.
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  expect(activePage()).toHaveTextContent("2");
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(2);
+  expect(api.searchPublicAnimals.mock.calls[1]).toEqual([EMBEDDING, "", 0.1, "기타", [], 40]);
+  expect(screen.getByRole("status")).toHaveTextContent(LOADING_TEXT);
+
+  // 불러오는 동안 마지막 쪽을 다시 눌러도 또 보내지 않는다.
+  fireEvent.click(pageButton(2));
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    more.resolve(secondChunk());
+  });
+  expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument();
+  // 보던 쪽은 그대로, 쪽 수만 는다. 남은 행이 없으니 제목은 예전 글자.
+  expect(activePage()).toHaveTextContent("2");
+  expect(cardNames()).toEqual(names(chunkRows(20, 40)));
+  expect(screen.getByRole("heading", { name: "검색 결과 (60개)" })).toBeInTheDocument();
+  fireEvent.click(pageButton(3));
+  expect(cardNames()).toEqual(names(chunkRows(40, 60)));
+  // next_offset이 null이 되었으니 새 마지막 쪽에 와도 더 부르지 않는다.
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(2);
+});
+
+test("마지막 버튼으로 가도 불러오고, 최근 발견 순은 더 받은 행까지 다시 늘어놓는다", async () => {
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    Promise.resolve(args[5] === 40 ? secondChunk() : firstChunk),
+  );
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(screen.getByRole("button", { name: "마지막" }));
+  await waitFor(() => expect(pageButton(3)).toBeInTheDocument());
+  expect(api.searchPublicAnimals.mock.calls[1][5]).toBe(40);
+
+  fireEvent.click(recentButton());
+  expect(activePage()).toHaveTextContent("1");
+  // 가장 최근 발견은 더 받은 묶음의 마지막 행(r59)
+  expect(cardNames()[0]).toBe("r59");
+  expect(cardNames()).toHaveLength(20);
+});
+
+test("next_offset이 null이면 마지막 쪽으로 가도 더 부르지 않는다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: chunkRows(0, 40),
+    query_info: {
+      results_count: 40,
+      returned_count: 40,
+      offset: 0,
+      next_offset: null,
+      results_truncated: false,
+      breed_priority_applied: false,
+    },
+  });
+  await pickPhotoAndOther();
+  await search();
+  expect(screen.getByRole("heading", { name: "검색 결과 (40개)" })).toBeInTheDocument();
+  fireEvent.click(pageButton(2));
+  fireEvent.click(screen.getByRole("button", { name: "처음" }));
+  fireEvent.click(screen.getByRole("button", { name: "마지막" }));
+  expect(activePage()).toHaveTextContent("2");
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument();
+});
+
+test("마지막 쪽이 아닌 쪽으로 가면 더 부르지 않는다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: chunkRows(0, 60),
+    query_info: {
+      results_count: 100,
+      returned_count: 60,
+      offset: 0,
+      next_offset: 60,
+      results_truncated: true,
+      breed_priority_applied: false,
+    },
+  });
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(1);
+  fireEvent.click(pageButton(3));
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(2);
+  expect(api.searchPublicAnimals.mock.calls[1][5]).toBe(60);
+  await waitFor(() => expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument());
+});
+
+test("이미 받은 공고번호는 버리고 붙인다", async () => {
+  // 두 요청 사이에 순서가 밀려 r38·r39가 다시 왔다고 본다.
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    Promise.resolve(args[5] === 40 ? secondChunk(chunkRows(38, 58)) : firstChunk),
+  );
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+  expect(await screen.findByRole("heading", { name: "검색 결과 (58개)" })).toBeInTheDocument();
+  expect(cardNames()).toEqual(names(chunkRows(20, 40)));
+  fireEvent.click(pageButton(3));
+  expect(cardNames()).toEqual(names(chunkRows(40, 58)));
+  expect(screen.queryByRole("button", { name: "4" })).not.toBeInTheDocument();
+});
+
+test("appendNewPublicRows: 이미 있는 공고번호와 같은 묶음 안의 중복을 버린다", () => {
+  const { appendNewPublicRows } = require("./App");
+  const a = { desertionno: "1" };
+  const b = { desertionno: "2" };
+  const noId = { kindnm: "번호 없음" };
+  const current = [a, b];
+  expect(
+    appendNewPublicRows(current, [
+      { desertionno: "2" },
+      { desertionno: "3" },
+      { desertionno: "3" },
+      noId,
+    ]),
+  ).toEqual([a, b, { desertionno: "3" }, noId]);
+  // 새로 붙일 행이 없으면 같은 배열을 돌려준다.
+  expect(appendNewPublicRows(current, [{ desertionno: "1" }])).toBe(current);
+  expect(appendNewPublicRows(null, [a])).toEqual([a]);
+});
+
+test("더 불러오는 중에 새로 검색하면 늦게 온 응답은 버린다", async () => {
+  const more = deferred();
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    args[5] === 40 ? more.promise : Promise.resolve(firstChunk),
+  );
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+  expect(screen.getByText(LOADING_TEXT)).toBeInTheDocument();
+
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(activePage()).toHaveTextContent("1"));
+  expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument();
+
+  await act(async () => {
+    more.resolve(secondChunk());
+  });
+  // 새 검색 결과(40행, 2쪽)만 있다.
+  expect(screen.getByRole("heading", { name: FIRST_HEADING })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "3" })).not.toBeInTheDocument();
+  expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument();
+
+  // 새 검색에서도 마지막 쪽에 가면 다시 부른다(버린 요청이 길을 막지 않는다).
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    Promise.resolve(args[5] === 40 ? secondChunk() : firstChunk),
+  );
+  fireEvent.click(pageButton(2));
+  await waitFor(() => expect(pageButton(3)).toBeInTheDocument());
+  expect(api.searchPublicAnimals).toHaveBeenCalledTimes(4);
+});
+
+test("더 불러오는 중에 결과가 지워지면(축종 변경) 늦게 온 응답은 버린다", async () => {
+  const more = deferred();
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    args[5] === 40 ? more.promise : Promise.resolve(firstChunk),
+  );
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+
+  fireEvent.click(typeChip("고양이"));
+  await waitFor(() => expect(document.querySelector(".public-results-grid")).toBeNull());
+  await act(async () => {
+    more.resolve(secondChunk());
+  });
+  expect(document.querySelector(".public-results-grid")).toBeNull();
+  expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument();
+});
+
+test("더 불러오기에 실패하면 받은 결과는 두고 오류와 다시 시도를 보이며, 다시 시도는 같은 offset으로 부른다", async () => {
+  let moreCalls = 0;
+  api.searchPublicAnimals.mockImplementation((...args) => {
+    if (args[5] !== 40) return Promise.resolve(firstChunk);
+    moreCalls += 1;
+    return moreCalls === 1
+      ? Promise.reject(new Error("timeout"))
+      : Promise.resolve(secondChunk());
+  });
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+
+  expect(await screen.findByText(LOAD_MORE_ERROR)).toBeInTheDocument();
+  expect(screen.queryByText(LOADING_TEXT)).not.toBeInTheDocument();
+  expect(activePage()).toHaveTextContent("2");
+  expect(cardNames()).toEqual(names(chunkRows(20, 40)));
+  expect(screen.getByRole("heading", { name: FIRST_HEADING })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+  await waitFor(() => expect(pageButton(3)).toBeInTheDocument());
+  expect(api.searchPublicAnimals.mock.calls[2]).toEqual([EMBEDDING, "", 0.1, "기타", [], 40]);
+  expect(screen.queryByText(LOAD_MORE_ERROR)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
+});
+
+test("새로 검색하면 더 불러오기 오류가 지워진다", async () => {
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    args[5] === 40
+      ? Promise.reject(new Error("timeout"))
+      : Promise.resolve(firstChunk),
+  );
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  await pickPhotoAndOther();
+  await search();
+  fireEvent.click(pageButton(2));
+  expect(await screen.findByText(LOAD_MORE_ERROR)).toBeInTheDocument();
+
+  fireEvent.click(searchButton());
+  await waitFor(() => expect(api.searchPublicAnimals).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(activePage()).toHaveTextContent("1"));
+  expect(screen.queryByText(LOAD_MORE_ERROR)).not.toBeInTheDocument();
+});
+
+// 2026-11-17 독립 검토 뒤 더함: 마지막 쪽에 남은 행이 있으면 "다음 결과 더 불러오기" 버튼을 보인다.
+const LOAD_MORE_BUTTON = "다음 결과 더 불러오기";
+
+test("받은 묶음이 모두 중복이라 쪽이 늘지 않아도 마지막 쪽의 버튼으로 다음 묶음을 부른다", async () => {
+  api.searchPublicAnimals.mockImplementation((...args) => {
+    if (args[5] === 40) {
+      // 모두 이미 받은 행이고, 서버에는 아직 남은 행이 있다.
+      return Promise.resolve({
+        results: chunkRows(20, 40),
+        query_info: { ...firstChunk.query_info, offset: 40, next_offset: 60, returned_count: 20 },
+      });
+    }
+    if (args[5] === 60) return Promise.resolve(secondChunk(chunkRows(40, 60)));
+    return Promise.resolve(firstChunk);
+  });
+  await pickPhotoAndOther();
+  await search();
+  expect(screen.queryByRole("button", { name: LOAD_MORE_BUTTON })).not.toBeInTheDocument();
+  fireEvent.click(pageButton(2));
+  const button = await screen.findByRole("button", { name: LOAD_MORE_BUTTON });
+  expect(screen.queryByRole("button", { name: "3" })).not.toBeInTheDocument();
+  fireEvent.click(button);
+  expect(api.searchPublicAnimals.mock.calls[2][5]).toBe(60);
+  expect(await screen.findByRole("button", { name: "3" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: LOAD_MORE_BUTTON })).not.toBeInTheDocument();
+});
+
+test("쪽 번호가 하나뿐이라 숨겨져도 남은 행이 있으면 버튼으로 더 부른다", async () => {
+  api.searchPublicAnimals.mockImplementation((...args) =>
+    Promise.resolve(
+      args[5] === 10
+        ? secondChunk(chunkRows(10, 30))
+        : {
+            results: chunkRows(0, 10),
+            query_info: { ...firstChunk.query_info, results_count: 30, returned_count: 10, next_offset: 10 },
+          },
+    ),
+  );
+  await pickPhotoAndOther();
+  await search();
+  expect(screen.queryByRole("button", { name: "다음" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: LOAD_MORE_BUTTON }));
+  expect(api.searchPublicAnimals.mock.calls[1][5]).toBe(10);
+  expect(await screen.findByRole("button", { name: "2" })).toBeInTheDocument();
+});
+
+test("마지막 쪽이 아니거나 남은 행이 없으면 더 불러오기 버튼이 없다", async () => {
+  api.searchPublicAnimals.mockResolvedValue({
+    results: chunkRows(0, 40),
+    query_info: { ...firstChunk.query_info, results_count: 40, next_offset: null, results_truncated: false },
+  });
+  await pickPhotoAndOther();
+  await search();
+  expect(screen.queryByRole("button", { name: LOAD_MORE_BUTTON })).not.toBeInTheDocument();
+  fireEvent.click(pageButton(2));
+  expect(screen.queryByRole("button", { name: LOAD_MORE_BUTTON })).not.toBeInTheDocument();
+  // 상태 칸은 늘 있고 글만 비어 있다(화면 읽기 프로그램용).
+  expect(screen.getByRole("status")).toHaveTextContent("");
 });

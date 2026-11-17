@@ -5,9 +5,9 @@ DB·모델을 부르지 않는 순수 함수만 둔다. 검색 RPC가 임계값�
 
 - 우선순위 묶음: 사용자가 고른 품종의 묶음 → AI 후보의 묶음(고른 품종과 같은 묶음은 건너뜀). 앞에서 MAX_PRIORITY_GROUPS개까지.
 - 정렬: [그룹1 행…, 그룹2…, 그룹3…, 그 밖의 행(유사도순)]. 행을 빼거나 늘리지 않는다.
-- 그룹 안 순서(2026-11-15 사용자 결정): 그룹 행을 유사도순으로 늘어놓고, 그 앞 recent_top행(기본 100,
-  환경 변수 PUBLIC_SEARCH_GROUP_RECENT_TOP)만 발견일(happendt)이 최근인 순으로 다시 놓는다. 나머지는 유사도순 그대로.
-  자세한 규칙은 prioritize_by_breed_groups 설명에 있다.
+- 그룹 안 순서(2026-11-17 사용자 결정, 2026-11-15 결정을 넓힘): 기본은 그룹 **전체**를 발견일(happendt)이 최근인
+  순으로 놓는다(같은 날은 유사도순). 환경 변수 PUBLIC_SEARCH_GROUP_RECENT_TOP으로 0(끔)이나 N(유사도 앞 N행만,
+  2026-11-15 동작)을 고를 수 있다. 자세한 규칙은 prioritize_by_breed_groups 설명에 있다.
 - 묶음은 카탈로그의 normalized_breed_group_code이고, 공공 행은 kindcd(= 카탈로그의 source_code)로 묶음을 찾는다.
 """
 from __future__ import annotations
@@ -22,7 +22,8 @@ from public_filters import DEFAULT_GROUP_RECENT_TOP
 
 MAX_PRIORITY_GROUPS = 3
 MAX_BREED_CODES = 8
-# 그룹마다 발견일순으로 다시 놓는 앞쪽 행 수의 기본값(설정 읽기는 public_filters.read_group_recent_top).
+# 그룹마다 발견일순으로 다시 놓는 앞쪽 행 수의 기본값. None은 그룹 전체(2026-11-17).
+# 설정 읽기는 public_filters.read_group_recent_top.
 DEFAULT_RECENT_TOP = DEFAULT_GROUP_RECENT_TOP
 
 # 공공 검색의 축종 필터(upkindnm)와 서버 축종 이름. 영문 키도 받는다.
@@ -150,28 +151,28 @@ def prioritize_by_breed_groups(
     rows: Iterable[dict],
     priority_groups: list[str],
     group_by_kindcd: dict[str, str],
-    recent_top: int = DEFAULT_RECENT_TOP,
+    recent_top: int | None = DEFAULT_RECENT_TOP,
 ) -> tuple[list[dict], list[int]]:
     """rows를 [그룹1, 그룹2, …, 그 밖(유사도순)] 순서로 다시 정렬한다.
 
     돌려주는 값: (다시 정렬한 행 목록, 우선순위 그룹별 행 수). 행은 빼거나 늘리지 않고, 받은 행 사전도 바꾸지 않는다.
     우선순위 그룹이 없으면 입력 순서 그대로(RPC가 준 유사도순) 돌려준다(recent_top과 관계없음).
 
-    각 우선순위 그룹 안의 순서(2026-11-15 사용자 결정):
+    각 우선순위 그룹 안의 순서:
     1. 그룹 행을 유사도 내림차순으로 늘어놓는다(similarity_sort_key, 결측·NaN은 맨 뒤, 같은 값은 입력 순서).
-    2. 그 앞 recent_top행만 발견일(happendt) 최근순으로 다시 놓는다(안정 정렬). 발견일을 읽지 못한 행은
-       그 recent_top행 안에서 날짜가 있는 행 뒤에 유사도순으로 놓는다. 같은 날짜끼리는 유사도순이다.
-    3. 그룹의 나머지 행(recent_top+1번째부터)은 유사도순 그대로 뒤에 붙인다. 이 행이 더 최근이어도 앞으로 오지 않는다.
+    2. 그 앞 recent_top행(None이면 그룹 전체)을 발견일(happendt) 최근순으로 다시 놓는다(안정 정렬). 발견일을 읽지
+       못한 행은 날짜 정렬 대상 안에서 날짜가 있는 행 뒤에 유사도순으로 놓는다. 같은 날짜끼리는 유사도순이다.
+    3. recent_top이 정수 N이면 그룹의 나머지 행(N+1번째부터)은 유사도순 그대로 뒤에 붙인다(더 최근이어도 앞으로 오지 않는다).
     그 밖의 품종 행은 언제나 유사도순이다.
 
-    까닭: 믹스견처럼 행이 수천 개인 그룹을 통째로 날짜순으로 놓으면 사진과 닮은 정도가 순서에서 사라진다.
-    사진이 닮은 앞쪽 후보 안에서만 최근에 발견된 동물을 먼저 보이게 해서 유사도와 최근성을 함께 살린다.
+    까닭: 2026-11-15에는 사진 닮음을 살리려고 유사도 앞 100행만 날짜순으로 두었다. 2026-11-17 사용자 결정으로
+    "유사도는 순서를 정할 만큼 정확하지 않고 품종 판별은 믿고 쓴다"는 판단에 따라 그룹 전체를 날짜순으로 바꿨다.
 
-    recent_top: 0 이상의 정수. 0이면 이 기능을 끄고 그룹 안을 유사도순으로만 둔다(이 변경 전의 옛 동작).
-    정수가 아니거나(bool 포함) 음수이면 ValueError.
+    recent_top: None(기본, 그룹 전체) 또는 0 이상의 정수. 0이면 이 기능을 끄고 그룹 안을 유사도순으로만 둔다.
+    양의 정수 N이면 유사도 앞 N행만 날짜순(2026-11-15 동작). None이 아닌데 정수가 아니거나(bool 포함) 음수이면 ValueError.
     """
-    if isinstance(recent_top, bool) or not isinstance(recent_top, int) or recent_top < 0:
-        raise ValueError("recent_top은 0 이상의 정수여야 합니다.")
+    if recent_top is not None and (isinstance(recent_top, bool) or not isinstance(recent_top, int) or recent_top < 0):
+        raise ValueError("recent_top은 None이거나 0 이상의 정수여야 합니다.")
     rows = list(rows)
     if not priority_groups:
         return rows, []
@@ -186,7 +187,9 @@ def prioritize_by_breed_groups(
     ordered: list[dict] = []
     for rank, bucket in enumerate(buckets):
         by_similarity = sorted(bucket, key=similarity_sort_key)  # 안정 정렬: 같은 유사도는 입력 순서
-        if rank < outside_rank and recent_top:
+        if rank < outside_rank and recent_top is None:
+            by_similarity = sorted(by_similarity, key=_recent_first_key)  # 그룹 전체를 날짜순(같은 날은 유사도순)
+        elif rank < outside_rank and recent_top:
             head = sorted(by_similarity[:recent_top], key=_recent_first_key)
             by_similarity = head + by_similarity[recent_top:]
         ordered.extend(by_similarity)

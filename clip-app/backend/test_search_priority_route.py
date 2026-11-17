@@ -10,7 +10,7 @@ import sys
 import app as backend
 import prompt_catalog as pc
 
-# 그룹 안 최근 발견순 행 수(2026-11-15). .env에 값이 있어도 이 시험은 기본값(100)에서 시작한다.
+# 그룹 안 최근 발견순 행 수(2026-11-15). .env에 값이 있어도 이 시험은 기본값(2026-11-17부터 None = 그룹 전체)에서 시작한다.
 RECENT_ENV = "PUBLIC_SEARCH_GROUP_RECENT_TOP"
 os.environ.pop(RECENT_ENV, None)
 
@@ -234,7 +234,8 @@ check("행이 적으면(6행) 자르지 않음: 전체 6 = 보낸 6, results_tru
       ids(body) == ORIGINAL and body["query_info"]["results_count"] == 6 and body["query_info"]["returned_count"] == 6
       and body["query_info"]["results_truncated"] is False, body["query_info"])
 
-# 7-2. 그룹 안 앞 100행만 발견일 최근순(2026-11-15), 그 뒤 1000행 자르기
+# 7-2. 그룹 안 발견일 최근순, 그 뒤 1000행 자르기
+#      2026-11-17부터 기본은 그룹 전체가 최근순이다. 2026-11-15 동작(앞 100행만)은 설정 100을 직접 줘서 본다.
 #      1200행: 말티즈 400(i%3==0), 믹스 800. 발견일은 행마다 다르게, 101번째 말티즈(x00300)는 가장 최근 날짜.
 RT_ROWS = [{"desertionno": f"x{i:05d}", "kindcd": kind("DOG_MALTESE") if i % 3 == 0 else kind("DOG_MIXED"),
             "similarity": 1 - i / 10000, "upkindnm": "개",
@@ -244,12 +245,14 @@ RT_IDS = [r["desertionno"] for r in RT_ROWS]
 
 
 def expected_recent(rows, group_kinds, top):
-    """시험용 독립 구현: 그룹마다 (입력 = 유사도순) 앞 top행만 발견일 내림차순(안정), 나머지 그대로, 그 밖은 입력 순서."""
+    """시험용 독립 구현: 그룹마다 (입력 = 유사도순) 앞 top행(None이면 전체)만 발견일 내림차순(안정), 나머지 그대로,
+    그 밖은 입력 순서. 시험 행의 발견일은 모두 읽을 수 있는 날짜다."""
     out = []
     for kindcd in group_kinds:
         members = [r for r in rows if r["kindcd"] == kindcd]
-        head = sorted(members[:top], key=lambda r: r["happendt"], reverse=True) if top else members[:top]
-        out += head + members[top:]
+        n = len(members) if top is None else top
+        head = sorted(members[:n], key=lambda r: r["happendt"], reverse=True) if n else members[:n]
+        out += head + members[n:]
     out += [r for r in rows if r["kindcd"] not in group_kinds]
     return [r["desertionno"] for r in out]
 
@@ -257,24 +260,47 @@ def expected_recent(rows, group_kinds, top):
 rows_to_return = RT_ROWS
 os.environ.pop(MAX_ENV, None)
 try:
+    maltese_rows = [r for r in RT_ROWS if r["kindcd"] == kind("DOG_MALTESE")]
     os.environ.pop(RECENT_ENV, None)
     code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE", "DOG_MIXED"]})
     sent, info = ids(body), body["query_info"]
-    want = expected_recent(RT_ROWS, [kind("DOG_MALTESE"), kind("DOG_MIXED")], 100)
-    check("최근순 기본(100): 그룹마다 앞 100행만 날짜순, 뒤 1000행 자르기", code == 200 and sent == want[:1000], (code, sent[:5], want[:5]))
-    check("최근순 기본: 101번째 말티즈(가장 최근 날짜)는 앞 100행 뒤(101번째 자리)", sent.index("x00300") == 100, sent.index("x00300") if "x00300" in sent else None)
-    top_maltese = [r for r in RT_ROWS if r["kindcd"] == kind("DOG_MALTESE")][:100]
-    check("최근순 기본: 첫 행은 앞 100 말티즈 중 가장 최근", body["results"][0]["happendt"] == max(r["happendt"] for r in top_maltese), body["results"][0])
-    check("최근순 기본: 말티즈 101번째부터는 유사도순",
-          sent[100:400] == [r["desertionno"] for r in RT_ROWS if r["kindcd"] == kind("DOG_MALTESE")][100:], sent[100:103])
+    want = expected_recent(RT_ROWS, [kind("DOG_MALTESE"), kind("DOG_MIXED")], None)
+    check("최근순 기본(그룹 전체): 그룹마다 전체가 날짜순, 뒤 1000행 자르기", code == 200 and sent == want[:1000], (code, sent[:5], want[:5]))
+    check("최근순 기본: 101번째 말티즈(가장 최근 날짜)가 맨 앞", sent[0] == "x00300", sent[:3])
+    check("최근순 기본: 말티즈 400행 전체가 발견일 내림차순",
+          [r["happendt"] for r in body["results"][:400]] == sorted((r["happendt"] for r in maltese_rows), reverse=True)
+          and set(sent[:400]) == {r["desertionno"] for r in maltese_rows}, sent[:3])
+    same_day = {}
+    for r in maltese_rows:  # 유사도순
+        same_day.setdefault(r["happendt"], []).append(r["desertionno"])
+    date_of = {r["desertionno"]: r["happendt"] for r in RT_ROWS}
+    check("최근순 기본: 같은 발견일끼리는 유사도순(같은 날짜가 실제로 있다)",
+          any(len(v) > 1 for v in same_day.values())
+          and all([x for x in sent[:400] if date_of[x] == d] == v for d, v in same_day.items()))
     check("최근순 기본: 개수·자르기 정보 그대로", info["breed_priority_counts"] == [400, 800] and info["results_count"] == 1200
           and info["returned_count"] == 1000 and info["results_truncated"] is True and all("public_status" in r for r in body["results"]), info)
 
     code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE"]})
     sent = ids(body)
     check("최근순: 그 밖의 품종(믹스) 행은 날짜와 관계없이 유사도순",
-          code == 200 and sent == expected_recent(RT_ROWS, [kind("DOG_MALTESE")], 100)[:1000]
+          code == 200 and sent == expected_recent(RT_ROWS, [kind("DOG_MALTESE")], None)[:1000]
           and sent[400:] == [r["desertionno"] for r in RT_ROWS if r["kindcd"] == kind("DOG_MIXED")][:600], sent[400:403])
+
+    # 2026-11-15 동작(유사도 앞 100행만)은 설정 100으로 되돌릴 수 있다
+    os.environ[RECENT_ENV] = "100"
+    code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE", "DOG_MIXED"]})
+    sent, info = ids(body), body["query_info"]
+    want100 = expected_recent(RT_ROWS, [kind("DOG_MALTESE"), kind("DOG_MIXED")], 100)
+    check("최근순 100: 그룹마다 앞 100행만 날짜순, 뒤 1000행 자르기", code == 200 and sent == want100[:1000] and want100 != want,
+          (code, sent[:5], want100[:5]))
+    check("최근순 100: 101번째 말티즈(가장 최근 날짜)는 앞 100행 뒤(101번째 자리)", sent.index("x00300") == 100,
+          sent.index("x00300") if "x00300" in sent else None)
+    check("최근순 100: 첫 행은 앞 100 말티즈 중 가장 최근",
+          body["results"][0]["happendt"] == max(r["happendt"] for r in maltese_rows[:100]), body["results"][0])
+    check("최근순 100: 말티즈 101번째부터는 유사도순", sent[100:400] == [r["desertionno"] for r in maltese_rows][100:], sent[100:103])
+    check("최근순 100: 개수·자르기 정보 그대로", info["breed_priority_counts"] == [400, 800] and info["results_count"] == 1200
+          and info["returned_count"] == 1000 and info["results_truncated"] is True, info)
+    os.environ.pop(RECENT_ENV, None)
 
     code, body = post({"embedding": EMB, "animal_type": "개"})
     check("최근순: 품종 우선순위가 없으면 날짜가 있어도 유사도순 그대로", code == 200 and ids(body) == RT_IDS[:1000])
@@ -289,7 +315,7 @@ try:
     for label, value in (("빈 값", ""), ("공백", "  ")):
         os.environ[RECENT_ENV] = value
         code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE", "DOG_MIXED"]})
-        check(f"최근순 {label} → 기본 100", code == 200 and ids(body) == want[:1000])
+        check(f"최근순 {label} → 기본(그룹 전체)", code == 200 and ids(body) == want[:1000])
 
     os.environ[RECENT_ENV] = " 3 "
     code, body = post({"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE", "DOG_MIXED"]})
@@ -308,6 +334,97 @@ try:
 finally:
     os.environ.pop(RECENT_ENV, None)
 rows_to_return = FAKE_ROWS
+
+# 7-3. offset: 같은 검색을 다시 하고 정렬 뒤 offset번째 행부터 보낸다 (2026-11-17, 기획 261116_결과순서_발견일_기획.md 8절)
+#      1200행(RT_ROWS), 말티즈·믹스 우선순위, 기본 설정(그룹 전체 최근순, 보낼 행 수 1000).
+rows_to_return = RT_ROWS
+os.environ.pop(MAX_ENV, None)
+os.environ.pop(RECENT_ENV, None)
+PRIO = {"embedding": EMB, "animal_type": "개", "breed_codes": ["DOG_MALTESE", "DOG_MIXED"]}
+try:
+    code, first = post(PRIO)
+    info = first["query_info"]
+    check("offset 없음 → 0: 앞 1000행, offset 0, next_offset 1000, 남은 행 있음",
+          code == 200 and ids(first) == want[:1000] and info["offset"] == 0 and info["next_offset"] == 1000
+          and info["results_truncated"] is True and info["returned_count"] == 1000 and info["results_count"] == 1200, info)
+    code, body = post({**PRIO, "offset": None})
+    check("offset null → 0과 같다", code == 200 and ids(body) == ids(first) and body["query_info"]["offset"] == 0
+          and body["query_info"]["next_offset"] == 1000)
+    code, body = post({**PRIO, "offset": 0})
+    check("offset 0 → 같은 결과", code == 200 and ids(body) == ids(first) and body["query_info"]["offset"] == 0)
+
+    code, second = post({**PRIO, "offset": 1000})
+    info = second["query_info"]
+    check("offset 1000: 1001번째부터 남은 200행(마지막 묶음)", code == 200 and ids(second) == want[1000:1200], (code, ids(second)[:3]))
+    check("offset 1000: offset 1000, next_offset null, 남은 행 없음, results_count는 전체 1200",
+          info["offset"] == 1000 and info["next_offset"] is None and info["results_truncated"] is False
+          and info["returned_count"] == 200 and info["results_count"] == 1200, info)
+    check("offset 1000: 품종 묶음 개수는 전체 목록 기준, 행마다 public_status",
+          info["breed_priority_counts"] == [400, 800] and all("public_status" in r for r in second["results"]), info)
+    check("offset 0 + offset 1000 = 정렬된 전체 1200행, 겹침·빠짐 없음",
+          ids(first) + ids(second) == want and len(set(ids(first)) | set(ids(second))) == 1200)
+    check("검색 함수에는 offset을 넘기지 않는다(같은 검색을 다시 한다)", "offset" not in calls[0] and calls[0]["match_count"] == 10000, calls[0].keys())
+
+    # 가운데 묶음: 보낼 행 수 500이면 0 → 500 → 1000 → 끝
+    os.environ[MAX_ENV] = "500"
+    chunks, next_offsets, offset = [], [], 0
+    while offset is not None and len(chunks) < 5:
+        code, body = post({**PRIO, "offset": offset})
+        chunks.append(ids(body))
+        next_offsets.append(body["query_info"]["next_offset"])
+        check(f"보낼 행 수 500, offset {offset}: 응답 200, offset 그대로, 남은 행 여부와 next_offset이 맞다",
+              code == 200 and body["query_info"]["offset"] == offset
+              and body["query_info"]["results_truncated"] is (body["query_info"]["next_offset"] is not None), body["query_info"])
+        offset = body["query_info"]["next_offset"]
+    check("보낼 행 수 500: next_offset 500 → 1000 → null, 묶음 크기 500·500·200",
+          next_offsets == [500, 1000, None] and [len(c) for c in chunks] == [500, 500, 200], (next_offsets, [len(c) for c in chunks]))
+    check("보낼 행 수 500: 묶음을 이으면 정렬된 전체", sum(chunks, []) == want)
+    code, body = post({**PRIO, "offset": 1100})
+    check("offset 1100(보낼 행 수 500): 남은 100행, next_offset null",
+          code == 200 and ids(body) == want[1100:] and body["query_info"]["next_offset"] is None
+          and body["query_info"]["results_truncated"] is False and body["query_info"]["returned_count"] == 100, body["query_info"])
+    code, body = post({**PRIO, "offset": 700})
+    check("offset 700(보낼 행 수 500): 500행으로 딱 끝까지 받으면 next_offset null",
+          code == 200 and ids(body) == want[700:1200] and body["query_info"]["next_offset"] is None
+          and body["query_info"]["results_truncated"] is False, body["query_info"])
+    code, body = post({**PRIO, "offset": 699})
+    check("offset 699(보낼 행 수 500): 1행 남아 next_offset 1199",
+          code == 200 and ids(body) == want[699:1199] and body["query_info"]["next_offset"] == 1199
+          and body["query_info"]["results_truncated"] is True, body["query_info"])
+    os.environ.pop(MAX_ENV, None)
+
+    # 전체보다 큰 offset: 빈 결과
+    for value in (1200, 5000, 100000):
+        code, body = post({**PRIO, "offset": value})
+        info = body["query_info"] if isinstance(body, dict) else {}
+        check(f"offset {value}(전체 1200 이상): 200, 빈 결과, next_offset null, 남은 행 없음",
+              code == 200 and body["results"] == [] and info["offset"] == value and info["next_offset"] is None
+              and info["results_truncated"] is False and info["returned_count"] == 0 and info["results_count"] == 1200, (code, info))
+
+    # 품종 우선순위 없이도 offset이 같다(유사도순)
+    code, body = post({"embedding": EMB, "animal_type": "개", "offset": 1000})
+    check("우선순위 없음 + offset 1000: 유사도 1001번째부터", code == 200 and ids(body) == RT_IDS[1000:]
+          and body["query_info"]["next_offset"] is None and body["query_info"]["breed_priority_applied"] is False, body["query_info"])
+
+    # 잘못된 offset → 400, 검색 함수를 부르지 않는다
+    for label, value in (("음수", -1), ("true", True), ("false", False), ("소수", 1.5), ("1000.0", 1000.0), ("문자열", "10"),
+                         ("상한 초과", 100001), ("목록", [0]), ("사전", {"a": 1})):
+        code, body = post({**PRIO, "offset": value})
+        check(f"offset 400, 검색 안 함: {label}", code == 400 and not calls and isinstance(body, dict)
+              and "offset" in body.get("error", ""), (code, body, len(calls)))
+    code, body = post({"embedding": EMB, "animal_type": "개", "offset": -5})
+    check("offset 400은 품종 우선순위가 없어도 같다", code == 400 and not calls)
+finally:
+    os.environ.pop(MAX_ENV, None)
+rows_to_return = FAKE_ROWS
+
+code, body = post({"embedding": EMB, "animal_type": "개"})
+check("행이 적으면(6행): offset 0, next_offset null, 남은 행 없음",
+      code == 200 and body["query_info"]["offset"] == 0 and body["query_info"]["next_offset"] is None
+      and body["query_info"]["results_truncated"] is False, body["query_info"])
+code, body = post({"embedding": EMB, "animal_type": "개", "offset": 3})
+check("행이 적으면(6행) offset 3: 뒤 3행", code == 200 and ids(body) == ORIGINAL[3:] and body["query_info"]["returned_count"] == 3
+      and body["query_info"]["results_count"] == 6 and body["query_info"]["next_offset"] is None, body["query_info"])
 
 # 8. 숨기기 규칙 (2026-11-07, 2026-11-14 DB 조건으로 옮김, 2026-11-15 기본은 `종료(반환)`만 숨김 + 상태 코드)
 #    DB(가짜)가 먼저 거르고, 파이썬 거르기는 두 번째 안전장치로 남는다. query_info에는 숨긴 개수를 넣지 않는다.

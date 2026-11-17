@@ -77,6 +77,8 @@ UNIQUE_VIOLATION = '23505'
 # 공공 검색이 받는 최대 행 수(검색 RPC의 match_count 기본값). 품종 우선순위를 쓸 때는 항상 이 값을 쓴다.
 # Supabase는 한 번에 1000행까지만 주므로 clip_service가 쪽 단위(.range)로 이어서 받는다.
 PUBLIC_SEARCH_MAX_MATCH_COUNT = 10000
+# 공공 검색 요청의 offset(정렬 뒤 몇 번째 행부터 보낼지) 상한(2026-11-17, 마지막 쪽에서 더 불러오기).
+PUBLIC_SEARCH_MAX_OFFSET = 100000
 
 # SigLIP 1 CLIPService singleton is imported from clip_service (Supabase 연결용, SigLIP 1 모델은 롤백 때만).
 siglip2_service_instance = None
@@ -471,6 +473,15 @@ def search_public_animals():
             'error': '이미지 임베딩에 유효하지 않은 값이 포함되어 있습니다.'
         }), 400
 
+    # 더 불러오기(2026-11-17, 기획 261116_결과순서_발견일_기획.md 8절): 같은 검색을 다시 하고 정렬 뒤 offset번째 행부터 보낸다.
+    # 없거나 null이면 0. bool·소수(1000.0 포함)·문자열은 받지 않는다. 잘못된 값은 DB를 부르기 전에 400으로 끊는다.
+    offset = data.get('offset')
+    if offset is None:
+        offset = 0
+    if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= PUBLIC_SEARCH_MAX_OFFSET:
+        logger.warning("Search public animals: invalid offset: %r", offset)
+        return jsonify({'error': f'offset은 0 이상 {PUBLIC_SEARCH_MAX_OFFSET} 이하의 정수여야 합니다.'}), 400
+
     # 품종 우선순위(기획 §10.2~10.3): breed_codes는 [사용자가 고른 품종, AI 후보…] 순서다.
     # 없거나 빈 목록이면 우선순위 없이 지금 방식(축종·지역 조건 안에서 이미지 유사도순)으로 검색한다.
     breed_codes = data.get('breed_codes')
@@ -521,7 +532,8 @@ def search_public_animals():
         logger.error("Invalid public search result limit configuration: %s", error)
         return jsonify({'error': '서버의 공공 검색 결과 개수 설정이 올바르지 않습니다.'}), 500
 
-    # 품종 그룹마다 유사도 앞 몇 행을 발견일 최근순으로 놓을지(2026-11-15, 기본 100, 0이면 끔). 잘못되면 위 설정과 같이 500.
+    # 품종 그룹 안을 발견일 최근순으로 놓을 행 수(2026-11-15; 2026-11-17부터 기본은 None = 그룹 전체, 0이면 끔,
+    # N이면 유사도 앞 N행만). 잘못되면 위 설정과 같이 500.
     try:
         group_recent_top = pf.read_group_recent_top()
     except pf.FilterConfigError as error:
@@ -532,7 +544,7 @@ def search_public_animals():
     # 이 값은 Supabase RPC 함수 호출 시 필요할 수 있습니다.
     # embedding_dim = 768 # clip_service 또는 설정에서 가져올 수 있도록 수정 가능
 
-    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}")
+    logger.info(f"Searching public animals with embedding, sido: {sido_code}, animal_type: {animal_type}, threshold: {match_threshold}, priority_groups: {len(priority_groups)}, offset: {offset}")
 
     try:
         # 숨길 행은 검색 RPC 요청의 PostgREST 조건으로 DB가 먼저 거른다(2026-11-14, 2026-11-15 규칙 바꿈).
@@ -577,7 +589,7 @@ def search_public_animals():
         }
 
         # 우선순위 묶음이 있으면 [그룹1, 그룹2, 그룹3, 그 밖(유사도순)] 순서로 다시 정렬한다. 행은 빼거나 늘리지 않는다.
-        # 각 그룹 안은 유사도 앞 group_recent_top행만 발견일 최근순, 나머지는 유사도순이다(breed_priority.py).
+        # 각 그룹 안은 발견일 최근순(기본 그룹 전체, 설정하면 유사도 앞 group_recent_top행만)이다(breed_priority.py).
         breed_priority_counts = []
         if priority_groups:
             results, breed_priority_counts = bp.prioritize_by_breed_groups(
@@ -588,18 +600,22 @@ def search_public_animals():
         # 공고 끝남 판정은 숨기기 규칙과 같은 함수·같은 한국 날짜(today)를 쓴다.
         results = pf.with_public_status(results, today, status_cutoff)
 
-        # 앞에서부터 max_results행만 보낸다(기획 5절 (c)). 우선순위 정렬 뒤에 자르므로 고른 품종 묶음이 먼저 남는다.
-        # results_count는 자르기 전 전체 개수, breed_priority_counts도 전체 목록 기준 그대로다.
-        results_truncated = len(results) > max_results
-        if results_truncated:
-            results = results[:max_results]
+        # offset번째 행부터 max_results행만 보낸다(기획 5절 (c), 2026-11-17 offset 더함). 우선순위 정렬 뒤에 자르므로
+        # 고른 품종 묶음이 먼저 남는다. results_count는 자르기 전 전체 개수, breed_priority_counts도 전체 목록 기준 그대로다.
+        # results_truncated는 "이 묶음 뒤에 남은 행이 있다"는 뜻이다(offset 0이면 전과 같은 값).
+        total_count = len(results)
+        results = results[offset:offset + max_results]
+        end_offset = offset + len(results)
+        results_truncated = end_offset < total_count
         query_info['returned_count'] = len(results)
         query_info['results_truncated'] = results_truncated
+        query_info['offset'] = offset
+        query_info['next_offset'] = end_offset if results_truncated else None
 
         processing_time_ms = (time.time() - start_time) * 1000
         logger.info(
             f"Public animals search completed in {processing_time_ms:.2f} ms "
-            f"(priority_counts={breed_priority_counts})"
+            f"(priority_counts={breed_priority_counts}, offset={offset}, returned={len(results)}, total={total_count})"
         )
 
         # 묶음 이름·점수는 브라우저로 보내지 않는다(기획 §12.2). 우선순위 그룹별 행 수만 알린다.

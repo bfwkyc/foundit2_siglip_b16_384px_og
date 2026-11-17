@@ -22,8 +22,9 @@ DB 조건과 파이썬 안전장치가 다르게 판정할 수 있는 값(proces
 보낼 행 수(기획 5절 (c), 2026-11-15): read_max_results()가 PUBLIC_SEARCH_MAX_RESULTS(기본 1000)를 읽는다.
 검색 라우트는 숨기기·품종 우선순위 정렬·상태 코드를 마친 뒤 앞에서부터 이 수만큼만 보낸다.
 
-그룹 안 최근 발견순 행 수(2026-11-15): read_group_recent_top()이 PUBLIC_SEARCH_GROUP_RECENT_TOP(기본 100)을 읽는다.
-품종 우선순위 그룹마다 유사도 앞 이 수만큼의 행을 발견일(happendt) 최근순으로 다시 놓는다(breed_priority.py). 0이면 끈다.
+그룹 안 최근 발견순 행 수(2026-11-15, 2026-11-17 기본값 바꿈): read_group_recent_top()이
+PUBLIC_SEARCH_GROUP_RECENT_TOP을 읽는다. 없거나 비면 None(그룹 전체를 발견일(happendt) 최근순, 새 기본값),
+N이면 유사도 앞 N행만 최근순(2026-11-15 동작), 0이면 끈다(breed_priority.py).
 """
 from __future__ import annotations
 
@@ -45,8 +46,9 @@ MAX_RESULTS_ENV = "PUBLIC_SEARCH_MAX_RESULTS"
 DEFAULT_MAX_RESULTS = 1000
 MAX_RESULTS_LIMIT = 100000
 # 품종 우선순위 그룹마다 발견일 최근순으로 다시 놓는 유사도 앞쪽 행 수(2026-11-15). 0이면 끈다(그룹 안 유사도순만).
+# 기본값은 None = 그룹 전체(2026-11-17 사용자 결정, 전에는 100).
 GROUP_RECENT_TOP_ENV = "PUBLIC_SEARCH_GROUP_RECENT_TOP"
-DEFAULT_GROUP_RECENT_TOP = 100
+DEFAULT_GROUP_RECENT_TOP = None
 GROUP_RECENT_TOP_LIMIT = 10000
 # 옛 두 스위치는 2026-11-15부터 기본 끔. 이 값이면 켠다(앞뒤 공백·대소문자 무시). 그 밖의 값(빈 값 포함)은 끔.
 ON_VALUES = {"1", "true", "on", "yes"}
@@ -227,10 +229,11 @@ def read_max_results(environ=None) -> int:
     return value
 
 
-def read_group_recent_top(environ=None) -> int:
-    """PUBLIC_SEARCH_GROUP_RECENT_TOP(기본 100): 품종 우선순위 그룹마다 발견일 최근순으로 다시 놓을 유사도 앞쪽 행 수.
+def read_group_recent_top(environ=None) -> int | None:
+    """PUBLIC_SEARCH_GROUP_RECENT_TOP: 품종 우선순위 그룹마다 발견일 최근순으로 다시 놓을 유사도 앞쪽 행 수.
 
-    키가 없거나 빈 값(공백만)이면 기본값 100. `0`이면 0을 돌려주고 기능을 끈다(그룹 안은 유사도순만, 옛 동작).
+    키가 없거나 빈 값(공백만)이면 None = 그룹 전체를 최근순(2026-11-17 새 기본값, 전에는 100).
+    `0`이면 0을 돌려주고 기능을 끈다(그룹 안은 유사도순만). 1~10000이면 유사도 앞 그 수만큼만 최근순(2026-11-15 동작).
     read_max_results와 달리 0은 기본값이 아니라 "끔"이다. 0~10000의 정수(ASCII 숫자만, 부호·소수·밑줄 없음)가
     아니면 FilterConfigError(검색 라우트는 500).
     """
