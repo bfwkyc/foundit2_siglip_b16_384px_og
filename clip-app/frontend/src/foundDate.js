@@ -3,7 +3,7 @@
 // - "최근 발견 순" 정렬
 // 올해인지는 한국 날짜로 판단한다. 한국 시간은 일광 절약 시간이 없어 UTC+9로 고정 계산한다
 // (사용자 PC 시간대와 무관. publicStatus.js의 formatKstDate와 같은 방식).
-// (2026-11-15 사용자 승인 시안 "새 시안": 발견일 표시 + 정렬 [닮은 순 | 최근 발견 순])
+// (2026-11-15 사용자 승인 시안 "새 시안": 발견일 표시 + 정렬 [닮은 순 | 최근 발견 순]. 첫 버튼은 같은 날 "추천 순"으로 바뀜)
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
@@ -73,12 +73,12 @@ export const formatFoundDateBadge = (happendt, now = Date.now()) => {
 };
 
 // 공공 검색 결과 정렬 방식
-export const PUBLIC_SORT_SIMILARITY = "similarity"; // 닮은 순 = 서버가 보낸 순서 그대로
+export const PUBLIC_SORT_SIMILARITY = "similarity"; // 추천 순(옛 이름 "닮은 순", 값 이름은 그대로) = 서버가 보낸 순서 그대로
 export const PUBLIC_SORT_FOUND_DATE = "found_date"; // 최근 발견 순
 
 /**
  * 받은 목록을 발견일이 최근인 순서로 새 배열에 담아 돌려준다(받은 배열은 바꾸지 않는다).
- * 발견일이 같으면 받은 순서(서버의 닮은 순서)를 지킨다. 발견일이 없거나 읽을 수 없는 행은 맨 뒤에 받은 순서대로 둔다.
+ * 발견일이 같으면 받은 순서(서버가 보낸 추천 순)를 지킨다. 발견일이 없거나 읽을 수 없는 행은 맨 뒤에 받은 순서대로 둔다.
  * @param {Array<Object>} rows
  * @returns {Array<Object>}
  */
@@ -102,7 +102,7 @@ export const sortByFoundDateDesc = (rows) => {
 
 /**
  * 고른 정렬 방식대로 공공 검색 결과를 돌려준다.
- * 닮은 순(기본)은 서버가 보낸 순서(고른 품종 우선 포함)를 그대로 쓰므로 받은 배열을 그대로 돌려준다.
+ * 추천 순(기본)은 서버가 보낸 순서(고른 품종 우선 포함)를 그대로 쓰므로 받은 배열을 그대로 돌려준다.
  * @param {Array<Object>|null} rows
  * @param {string} sortOrder - PUBLIC_SORT_SIMILARITY 또는 PUBLIC_SORT_FOUND_DATE
  * @returns {Array<Object>|null}
