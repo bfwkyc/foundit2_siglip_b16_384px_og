@@ -8,7 +8,7 @@
 |---|---|
 | 백엔드 | Python, Flask (`clip-app/backend/app.py`) |
 | 프론트엔드 | React 19, Create React App(react-scripts), MUI, React Router (`clip-app/frontend`) |
-| 이미지 임베딩 | SigLIP 2 `google/siglip2-so400m-patch16-384`, 벡터 차원 1152 |
+| 이미지 임베딩 | SigLIP 2 `google/siglip2-so400m-patch16-384`(라이선스 Apache-2.0, [모델 카드](https://huggingface.co/google/siglip2-so400m-patch16-384)), 벡터 차원 1152 |
 | 데이터와 검색 | Supabase(PostgreSQL + pgvector), 검색 함수 `match_api_animal_data_siglip2` |
 | 데이터 출처 | 농림축산식품부 유기동물 조회 공공 API |
 
