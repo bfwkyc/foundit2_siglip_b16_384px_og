@@ -17,7 +17,7 @@ ANNOTATIONS_DIR = os.path.join(DATASET_DIR, "annotations")
 LIST_FILE = os.path.join(ANNOTATIONS_DIR, "list.txt")
 TRIMAP_DIR = os.path.join(ANNOTATIONS_DIR, "trimaps")
 XML_DIR = os.path.join(ANNOTATIONS_DIR, "xmls")
-LOCAL_IMAGES_DIR = "Local images"
+LOCAL_IMAGES_DIR = os.environ.get("LOCAL_IMAGE_DIR") or "Local images"
 
 # 품종명을 저장할 딕셔너리 (ID -> 품종명)
 BREED_MAP = {}

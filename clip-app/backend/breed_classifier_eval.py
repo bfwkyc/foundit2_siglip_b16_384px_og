@@ -39,7 +39,7 @@ from siglip2_service import get_siglip2_service
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOCAL_IMAGES_DIR = os.path.join(BASE_DIR, "Local images")
+LOCAL_IMAGES_DIR = os.environ.get("LOCAL_IMAGE_DIR") or os.path.join(BASE_DIR, "Local images")
 USER_TABLE = "upload_user_siglip_b_16_384px"
 DB_PAGE_SIZE = 500
 SEED = 20261101

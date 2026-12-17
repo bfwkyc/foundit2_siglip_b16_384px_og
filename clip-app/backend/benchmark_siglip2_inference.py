@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from PIL import Image
 from siglip2_service import get_siglip2_service
 
 
-IMAGE_DIR = Path(__file__).resolve().parent / "Local images"
+IMAGE_DIR = Path(os.environ.get("LOCAL_IMAGE_DIR") or Path(__file__).resolve().parent / "Local images")
 WARMUP_RUNS = 10
 MEASURED_RUNS = 30
 

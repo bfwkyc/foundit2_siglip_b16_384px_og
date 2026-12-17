@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import argparse
 import time
 from pathlib import Path
@@ -12,7 +14,7 @@ from siglip2_service import get_siglip2_service
 
 
 BACKEND_DIR = Path(__file__).resolve().parent
-DEFAULT_IMAGE = BACKEND_DIR / "Local images" / "푸들.png"
+DEFAULT_IMAGE = Path(os.environ.get("LOCAL_IMAGE_DIR") or BACKEND_DIR / "Local images") / "푸들.png"
 
 
 def main() -> None:
