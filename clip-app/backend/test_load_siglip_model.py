@@ -12,7 +12,7 @@ try:
     print(f"CLIPService 객체 생성 성공. 로드된 모델: {clip_service.model.__class__.__name__}, 사용 디바이스: {clip_service.device}")
 
     # --- 임베딩 생성 및 유사도 계산 테스트 추가 ---
-    test_image_path = "C:\\code\\React\\og2\\foundit2 - openai clip\\clip-app\\backend\\Local images\\api 1.jpg" # 테스트 이미지 파일 경로 (사용자 지정)
+    test_image_path = os.path.join(os.environ.get("LOCAL_IMAGE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "Local images"), "api 1.jpg")  # 테스트 이미지 경로(LOCAL_IMAGE_DIR로 지정)
     test_text = "A photo of a dog" # 테스트 텍스트
 
     if not os.path.exists(test_image_path):
