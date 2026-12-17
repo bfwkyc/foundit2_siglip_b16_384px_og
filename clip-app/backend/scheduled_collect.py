@@ -5,8 +5,8 @@ Windows 작업 스케줄러가 하루 1번(04:30) run_collect.ps1 → wsl -d Ubu
 
 실행 (WSL):
     cd /mnt/c/code/foundit2_siglip_b16_384px_og/clip-app/backend
-    .venv/bin/python scheduled_collect.py --log-dir /mnt/c/Users/CM/tools/foundit2_run/collect_logs --check   # 점검 모드(DB 쓰기 없음)
-    .venv/bin/python scheduled_collect.py --log-dir /mnt/c/Users/CM/tools/foundit2_run/collect_logs           # 쓰기(--apply)
+    .venv/bin/python scheduled_collect.py --log-dir <로그 폴더> --check   # 점검 모드(DB 쓰기 없음)
+    .venv/bin/python scheduled_collect.py --log-dir <로그 폴더>           # 쓰기(--apply)
 
 처리 순서
 - 잠금: --lock 파일(기본 /tmp/foundit2_collect.lock)을 flock으로 잡는다. 이미 잡혀 있으면(다른 수집이 도는 중) 이번 차례는
